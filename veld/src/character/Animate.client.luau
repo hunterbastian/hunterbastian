@@ -1,0 +1,3 @@
+-- Intentionally empty. Roblox adds its own "Animate" script to characters,
+-- which expects a humanoid body. Having one with this name here stops that;
+-- the creature is animated by StarterPlayerScripts.Client instead.

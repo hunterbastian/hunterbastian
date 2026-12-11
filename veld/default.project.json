@@ -1,0 +1,159 @@
+{
+  "name": "VELD",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/shared"
+      },
+      "Remotes": {
+        "$className": "Folder",
+        "SetCreature": {
+          "$className": "RemoteEvent"
+        }
+      },
+      "Tuning": {
+        "$className": "Configuration",
+        "$attributes": {
+          "StepHeight": 0.16,
+          "StepTrigger": 0.95,
+          "LeadTime": 1.0,
+          "StepSpeed": 1.0,
+          "SettleDistance": 0.22,
+          "BobAmount": 0.05,
+          "SwayAmount": 1.0,
+          "TurnLean": 0.35,
+          "TurnBank": 0.08,
+          "TailStiffness": 55,
+          "TailDamping": 7,
+          "NeckStiffness": 120,
+          "NeckDamping": 11,
+          "BeadSpacing": 0.55,
+          "WalkSpeedScale": 1.0
+        }
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Server": {
+        "$path": "src/server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CameraMaxZoomDistance": 90,
+        "CameraMinZoomDistance": 4,
+        "LoadCharacterAppearance": false
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "Client": {
+          "$path": "src/client"
+        }
+      },
+      "StarterCharacterScripts": {
+        "$className": "StarterCharacterScripts",
+        "Animate": {
+          "$path": "src/character/Animate.client.luau"
+        }
+      }
+    },
+    "Players": {
+      "$className": "Players",
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Ambient": [
+          0.42,
+          0.44,
+          0.4
+        ],
+        "OutdoorAmbient": [
+          0.62,
+          0.64,
+          0.58
+        ],
+        "Brightness": 2.4,
+        "ClockTime": 15.2,
+        "GeographicLatitude": 23,
+        "EnvironmentDiffuseScale": 0.6,
+        "EnvironmentSpecularScale": 0.4,
+        "GlobalShadows": true
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.36,
+          "Offset": 0.1,
+          "Color": [
+            0.85,
+            0.9,
+            0.8
+          ],
+          "Decay": [
+            0.92,
+            0.8,
+            0.84
+          ],
+          "Glare": 0.15,
+          "Haze": 2.2
+        }
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "Ground": {
+        "$className": "Part",
+        "$properties": {
+          "Anchored": true,
+          "Locked": true,
+          "Size": [
+            1024,
+            2,
+            1024
+          ],
+          "CFrame": {
+            "CFrame": {
+              "position": [
+                0,
+                -1,
+                0
+              ],
+              "orientation": [
+                [
+                  1,
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  1,
+                  0
+                ],
+                [
+                  0,
+                  0,
+                  1
+                ]
+              ]
+            }
+          },
+          "Color": [
+            0.64,
+            0.72,
+            0.46
+          ],
+          "Material": "Grass",
+          "TopSurface": "Smooth",
+          "BottomSurface": "Smooth"
+        }
+      }
+    }
+  }
+}
