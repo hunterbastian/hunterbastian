@@ -326,7 +326,7 @@ export class CellStage {
           continue;
         }
       }
-      if (d > this.view * 1.25) this.motes.splice(i, 1);
+      if (d > this.view * 1.05) this.motes.splice(i, 1);
     }
 
     // other cells
@@ -381,7 +381,14 @@ export class CellStage {
     }
 
     // keep the pool stocked
-    if (this.motes.length < Math.round(44 * clamp(1 / this.zoom, 1, 2.4))) this._spawnMote(false);
+    // keep the water around you stocked: count only food near you, so a
+    // straight swim refills the view ahead instead of waiting for old food
+    // far behind to be cleared
+    const near2 = (this.view * 0.95) ** 2;
+    let near = 0;
+    for (const m of this.motes) if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 < near2) near++;
+    const want = Math.round(64 * clamp(1 / this.zoom, 1, 2.4));
+    for (let k = 0; k < 4 && near < want && this.motes.length < 220; k++, near++) this._spawnMote(false);
     const count = (k) => this.cells.filter((c) => c.kind === k).length;
     if (count('drifter') < 7) this._spawnCell('drifter');
     if (this.tier >= 1 && count('spiker') < 3) this._spawnCell('spiker');
