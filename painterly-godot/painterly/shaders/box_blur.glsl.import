@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dqssexvvped85"
+path="res://.godot/imported/box_blur.glsl-eb1dfdcfc0b9199872e66676004ad47f.res"
+
+[deps]
+
+source_file="res://painterly/shaders/box_blur.glsl"
+dest_files=["res://.godot/imported/box_blur.glsl-eb1dfdcfc0b9199872e66676004ad47f.res"]
+
+[params]
+
