@@ -1,0 +1,4 @@
+# Rojo build output is committed on purpose (see README), everything else here is generated
+*.rbxl
+*.rbxl.lock
+*.rbxlx.lock
