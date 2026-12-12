@@ -1,0 +1,169 @@
+{
+  "name": "Edelvale",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedFirst": {
+      "$className": "ReplicatedFirst",
+      "$path": "src/ReplicatedFirst"
+    },
+    "ReplicatedStorage": {
+      "$className": "ReplicatedStorage",
+      "Shared": {
+        "$path": "src/Shared"
+      }
+    },
+    "ServerScriptService": {
+      "$className": "ServerScriptService",
+      "Edelvale": {
+        "$path": "src/Server"
+      }
+    },
+    "StarterPlayer": {
+      "$className": "StarterPlayer",
+      "$properties": {
+        "CameraMaxZoomDistance": 70,
+        "CharacterWalkSpeed": 16,
+        "CharacterJumpPower": 50
+      },
+      "StarterPlayerScripts": {
+        "$className": "StarterPlayerScripts",
+        "$path": "src/Client"
+      }
+    },
+    "Players": {
+      "$className": "Players",
+      "$properties": {
+        "CharacterAutoLoads": false
+      }
+    },
+    "Workspace": {
+      "$className": "Workspace",
+      "$properties": {
+        "StreamingEnabled": false
+      },
+      "Terrain": {
+        "$className": "Terrain",
+        "$properties": {
+          "Decoration": true,
+          "WaterColor": [
+            0.086,
+            0.204,
+            0.259
+          ],
+          "WaterReflectance": 0.4,
+          "WaterTransparency": 0.35,
+          "WaterWaveSize": 0.04,
+          "WaterWaveSpeed": 3
+        },
+        "Clouds": {
+          "$className": "Clouds",
+          "$properties": {
+            "Cover": 0.74,
+            "Density": 0.62,
+            "Color": [
+              0.91,
+              0.925,
+              0.949
+            ]
+          }
+        }
+      }
+    },
+    "Lighting": {
+      "$className": "Lighting",
+      "$properties": {
+        "Technology": "Future",
+        "Brightness": 2.1,
+        "ClockTime": 14.5,
+        "GeographicLatitude": 64,
+        "Ambient": [
+          0.306,
+          0.345,
+          0.408
+        ],
+        "OutdoorAmbient": [
+          0.541,
+          0.588,
+          0.667
+        ],
+        "EnvironmentDiffuseScale": 1,
+        "EnvironmentSpecularScale": 1,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.35
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.4,
+          "Offset": 0.18,
+          "Color": [
+            0.769,
+            0.824,
+            0.886
+          ],
+          "Decay": [
+            0.471,
+            0.549,
+            0.659
+          ],
+          "Glare": 0.15,
+          "Haze": 2.4
+        }
+      },
+      "Bloom": {
+        "$className": "BloomEffect",
+        "$properties": {
+          "Intensity": 0.5,
+          "Size": 24,
+          "Threshold": 1.4
+        }
+      },
+      "SunRays": {
+        "$className": "SunRaysEffect",
+        "$properties": {
+          "Intensity": 0.035,
+          "Spread": 0.5
+        }
+      },
+      "Grade": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": {
+          "Brightness": 0.02,
+          "Contrast": 0.1,
+          "Saturation": -0.14,
+          "TintColor": [
+            0.91,
+            0.949,
+            1.0
+          ]
+        }
+      },
+      "Depth": {
+        "$className": "DepthOfFieldEffect",
+        "$properties": {
+          "FarIntensity": 0.12,
+          "FocusDistance": 70,
+          "InFocusRadius": 90,
+          "NearIntensity": 0
+        }
+      }
+    },
+    "SoundService": {
+      "$className": "SoundService",
+      "Ambience": {
+        "$className": "Sound",
+        "$properties": {
+          "Volume": 0.4,
+          "Looped": true,
+          "SoundId": "rbxassetid://9113286969"
+        }
+      },
+      "Pick": {
+        "$className": "Sound",
+        "$properties": {
+          "Volume": 0.6
+        }
+      }
+    }
+  }
+}
