@@ -1,0 +1,11 @@
+# build output and editor files
+*.rbxl
+*.rbxlx
+sourcemap.json
+.DS_Store
+
+# Blender: local Python env, scratch review renders, Blender backups
+.venv/
+models/renders/scratch/
+*.blend1
+__pycache__/
