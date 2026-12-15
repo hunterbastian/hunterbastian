@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Coast</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#475560">
+  <meta name="description" content="A little stretch of shore. Touch the sea, listen to the surf, and watch the light change.">
+  <link rel="icon" href="coast.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main aria-label="Coast, an animated shoreline">
+    <div id="view">
+      <canvas id="beach" aria-hidden="true"></canvas>
+      <canvas id="sky" role="img" aria-label="An overhead view of waves breaking on a sandy beach and grass moving in the breeze."></canvas>
+    </div>
+    <header>
+      <h1>Coast</h1>
+      <div role="group" aria-label="Scene controls">
+        <button id="sound" aria-label="Turn on surf sounds" title="Turn on surf sounds" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="muted" d="m16 10 5 5m0-5-5 5"/><path class="loud" d="M16 9a4.4 4.4 0 0 1 0 6m3-9a8.6 8.6 0 0 1 0 12"/></svg>
+        </button>
+        <button id="light" aria-label="Change light to sunset" title="Change light to sunset">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <g class="day"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2.2m0 15.6V22M2 12h2.2m15.6 0H22M4.93 4.93 6.5 6.5m11 11 1.57 1.57M4.93 19.07 6.5 17.5m11-11 1.57-1.57"/></g>
+            <g class="dusk"><path d="M2 16h20M6 20h12M7 13.5a5 5 0 0 1 10 0M12 3v2M3.8 6.4l1.5 1.5m13.4 0 1.5-1.5M2 12h1.6m16.8 0H22"/></g>
+            <path class="night" d="M19.8 15A8.4 8.4 0 0 1 9 4.2 8.5 8.5 0 1 0 19.8 15Z"/>
+          </svg>
+        </button>
+        <button id="motion" aria-label="Pause" title="Pause">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M8 5.5v13M16 5.5v13" stroke-width="2.5"/><path class="play" d="M7 4.8 19 12 7 19.2z" fill="currentColor" stroke-width="1"/></svg>
+        </button>
+      </div>
+    </header>
+    <div role="status" id="status"></div>
+  </main>
+  <noscript>Enable JavaScript to watch the waves.</noscript>
+  <script src="shore.js"></script>
+  <script src="coast.js"></script>
+</body>
+</html>
