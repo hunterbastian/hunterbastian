@@ -1,8 +1,10 @@
+'use strict';
 // Coast | A small software renderer. Coordinates and noise scales use a 640-unit high view.
-function coast(w, h) {
-  'use strict';
+function coast(w, h, padX=0, padY=0) {
   const { sin, cos, abs, min, max, floor, sqrt, PI } = Math;
-  const scale = 640 / h, span = scale * w;
+  // Extend the world on all sides so pitch and yaw never expose the canvas edges.
+  const scale = 640 / (h-2*padY), span = w-2*padX;
+  const top = padY*scale;
   const count = w * h, period = 8.8;
   const buf = new Uint32Array(count);
   const sand = new Uint32Array(count), grass = new Uint32Array(count);
@@ -66,10 +68,10 @@ function coast(w, h) {
   }
   // The wave train is straighter than the coves and low dunes on the dry beach.
   for (let i=0;i<w;i++) {
-    const x=i*scale, u=i/w-.5;
-    line[i] = 455 - 273*u + 10*sin(x*.018+1.6)+8*wave(x/138,38);
+    const x=(i-padX)*scale, u=(i-padX)/span-.5;
+    line[i] = top + 455 - 273*u + 10*sin(x*.018+1.6)+8*wave(x/138,38);
     shore[i] = line[i] - 63*u + 17*wave(x/60,6) + 5*wave(x/22,4) + 2.5*wave(x/10,3);
-    dunes[i] = max(shore[i]+74, 593 - u*360 + 25*wave(x/110,80) + 18*wave(x/50,51));
+    dunes[i] = max(shore[i]+74, top + 593 - u*360 + 25*wave(x/110,80) + 18*wave(x/50,51));
   }
   // Dry sand, a strip of damp sand and fragments of shell along the high water mark.
   for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
@@ -192,7 +194,7 @@ function coast(w, h) {
         const flow=sea(x*.42-ax*.71,y*.52-ay*.58);
         // Swells turn parallel to the beach as they approach shallow water.
         const bend=flow*(13+13*off)+cut*(5+4*off) + 9*off*sin(x*.037+time*.77+d*.017);
-        const v=(y-crest[i]+bend+off*(.5-i/w)*65)/109;
+        const v=(y-crest[i]+bend+off*(.5-(i-padX)/span)*65)/109;
         const dist=(v-floor(v+.5))*109;
         const face=smooth(-4,4,dist)*smooth(28,5,dist);
         const lip=smooth(-27,0,dist)*smooth(10,-2,dist);
@@ -241,7 +243,7 @@ function coast(w, h) {
   }
   return {
     frame(time) { tide(time); surf(time); return buf; },
-    sand, grass, tile, width:w, height:h, shore, line, dunes, front, crest, wet, tide
+    sand, grass, tile, width:w, height:h, scale, span, padX, shore, line, dunes, front, crest, wet, tide
   };
 }
 
@@ -256,6 +258,7 @@ function accelerate(gl) {
 precision highp float;
 precision highp sampler2D;
 uniform vec2 size;
+uniform vec3 mapping;
 uniform float time;
 uniform sampler2D field, ground, marram, profile;
 out vec4 frag;
@@ -268,7 +271,7 @@ float ramp(float a,float b,float v) {
 }
 float sat(float x) {return clamp(x,0.,1.);}
 vec3 draw(vec2 pixel) {
-  float scale=640./size.y;
+  float scale=mapping.x;
   float i=pixel.x;
   float x=i*scale, y=pixel.y*scale;
   ivec2 p=ivec2(pixel);
@@ -296,7 +299,7 @@ vec3 draw(vec2 pixel) {
   float depth=ramp(12.,163.,beach);
   float flow=sea(x*.42-ax*.71,y*.52-ay*.58);
   float bend=flow*(13.+13.*off)+cut*(5.+4.*off) + 9.*off*sin(x*.037+time*.77+d*.017);
-  float v=(y-tide.y+bend+off*(.5-i/size.x)*65.)/109.;
+  float v=(y-tide.y+bend+off*(.5-(i-mapping.y)/mapping.z)*65.)/109.;
   float dist=(v-floor(v+.5))*109.;
   float face=ramp(-4.,4.,dist)*ramp(28.,5.,dist);
   float lip=ramp(-27.,0.,dist)*ramp(10.,-2.,dist);
@@ -363,6 +366,7 @@ void main(){
       const {width:w,height:h}=s;
       gl.viewport(0,0,w,h);
       gl.uniform2f(uniform('size'),w,h);
+      gl.uniform3f(uniform('mapping'),s.scale,s.padX,s.span);
       const noise=Uint8Array.from(s.tile,n=>Math.min(255,Math.max(0,Math.round(n*85+127.5))));
       upload(0,gl.R8,512,512,gl.RED,gl.UNSIGNED_BYTE,noise);
       upload(1,gl.RGBA8,w,h,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(s.sand.buffer));

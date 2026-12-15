@@ -12,27 +12,56 @@
 <body>
   <main aria-label="Coast, an animated shoreline">
     <div id="view">
-      <canvas id="beach" aria-hidden="true"></canvas>
-      <canvas id="sky" role="img" aria-label="An overhead view of waves breaking on a sandy beach and grass moving in the breeze."></canvas>
+      <div class="plane" id="ground">
+        <canvas id="beach" aria-hidden="true"></canvas>
+        <canvas id="sky" role="img" aria-label="Waves breaking on a sandy beach. Tap for ripples or drag to tilt the view."></canvas>
+      </div>
+      <canvas class="plane" id="air" aria-hidden="true"></canvas>
     </div>
-    <header>
-      <h1>Coast</h1>
-      <div role="group" aria-label="Scene controls">
-        <button id="sound" aria-label="Turn on surf sounds" title="Turn on surf sounds" aria-pressed="false">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="muted" d="m16 10 5 5m0-5-5 5"/><path class="loud" d="M16 9a4.4 4.4 0 0 1 0 6m3-9a8.6 8.6 0 0 1 0 12"/></svg>
+    <header class="hud">
+      <h1>
+        <svg class="mark" viewBox="0 0 40 28" aria-hidden="true">
+          <path d="M1 14C9 14 13 3 22 3c6 0 9 4 16 2M1 20c9 1 14-10 22-10 6 0 8 5 16 2M5 26c7 0 13-9 19-9 5 0 8 4 14 2"/>
+        </svg>
+        Coast
+      </h1>
+      <div class="glass transport" role="group" aria-label="Playback">
+        <button id="sound" aria-label="Surf sound" aria-pressed="false" aria-keyshortcuts="M" title="Turn on surf sound (M)">
+          <span class="levels" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+          <span class="swap" aria-hidden="true"><span>Sound off</span><span>Sound on</span></span>
         </button>
-        <button id="light" aria-label="Change light to sunset" title="Change light to sunset">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <g class="day"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2.2m0 15.6V22M2 12h2.2m15.6 0H22M4.93 4.93 6.5 6.5m11 11 1.57 1.57M4.93 19.07 6.5 17.5m11-11 1.57-1.57"/></g>
-            <g class="dusk"><path d="M2 16h20M6 20h12M7 13.5a5 5 0 0 1 10 0M12 3v2M3.8 6.4l1.5 1.5m13.4 0 1.5-1.5M2 12h1.6m16.8 0H22"/></g>
-            <path class="night" d="M19.8 15A8.4 8.4 0 0 1 9 4.2 8.5 8.5 0 1 0 19.8 15Z"/>
-          </svg>
-        </button>
-        <button id="motion" aria-label="Pause" title="Pause">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M8 5.5v13M16 5.5v13" stroke-width="2.5"/><path class="play" d="M7 4.8 19 12 7 19.2z" fill="currentColor" stroke-width="1"/></svg>
+        <span class="divide"></span>
+        <button id="motion" class="circle" aria-label="Pause" aria-keyshortcuts="Space" title="Pause">
+          <svg class="symbol first" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="2.65"/></svg>
+          <svg class="symbol second" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.2 5.2Q7.2 4 8.5 4.7L19 11.1Q20.2 12 19 12.9L8.5 19.3Q7.2 20 7.2 18.8Z" fill="currentColor" stroke="none"/></svg>
         </button>
       </div>
     </header>
+    <div class="dock hud">
+      <div class="glass tools">
+        <div id="light" role="group" aria-label="Light" aria-keyshortcuts="L">
+          <span class="indicator" aria-hidden="true"></span>
+          <button aria-label="Daylight" title="Daylight" aria-pressed="true" class="circle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.15"/><path d="M12 2v2.2m0 15.6V22M2 12h2.2m15.6 0H22M4.93 4.93 6.5 6.5m11 11 1.57 1.57M4.93 19.07 6.5 17.5m11-11 1.57-1.57"/></svg>
+          </button>
+          <button aria-label="Sunset" title="Sunset" aria-pressed="false" class="circle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 16h20M6 20h12M7 13.5a5 5 0 0 1 10 0M12 3v2M3.8 6.4l1.5 1.5m13.4 0 1.5-1.5M2 12h1.6m16.8 0H22"/></svg>
+          </button>
+          <button aria-label="Moonlight" title="Moonlight" aria-pressed="false" class="circle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.6 14.4a8.45 8.45 0 0 1-11-11A8.85 8.85 0 1 0 20.6 14.4Z"/><path d="M17 3v4m-2-2h4" stroke-width="1.35"/></svg>
+          </button>
+        </div>
+        <span class="divide"></span>
+        <button id="tilt" aria-label="Tilt view" title="Drag the scene or use the arrow keys to tilt" aria-describedby="directions">
+          <span class="tilt-icon">
+            <svg viewBox="0 0 24 24" class="symbol first" aria-hidden="true"><path d="m2 12 10-5 10 5-10 5zM2.7 16.4 12 21l9.3-4.6M12 2v2.2"/></svg>
+            <svg viewBox="0 0 24 24" class="symbol second" aria-hidden="true"><path d="M4 5v5h5M4 10a8.1 8.1 0 1 1 1.6 7"/></svg>
+          </span>
+          <span class="swap" aria-hidden="true"><span>Drag to tilt</span><span>Reset view</span></span>
+        </button>
+      </div>
+    </div>
+    <span id="directions" hidden>Drag over the scene or use the arrow keys to tilt. Press R to reset.</span>
     <div role="status" id="status"></div>
   </main>
   <noscript>Enable JavaScript to watch the waves.</noscript>
