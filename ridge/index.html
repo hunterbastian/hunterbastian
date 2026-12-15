@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Ridge — Lofoten, Norway</title>
+<meta name="description" content="A small, interactive study of light in the mountains of northern Norway. Drag the view, touch the water and watch the northern lights.">
+<meta name="theme-color" content="#243942">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#243942;color:#fff9e9;font:13px system-ui;overflow:hidden}canvas,main{position:fixed;inset:0;width:100%;height:100%}canvas{image-rendering:pixelated;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+main{pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:max(26px,env(safe-area-inset-top)) 5vw max(27px,env(safe-area-inset-bottom));background:linear-gradient(#0b202747,transparent 23%,transparent 68%,#0718228a)}
+header,footer,nav,button{display:flex;align-items:center}header,footer{justify-content:space-between}h1{font:normal clamp(40px,5vw,72px)/1 Georgia,serif;letter-spacing:-.065em;margin:0 0 8px}small{font:11px monospace;letter-spacing:.035em}header,footer{text-shadow:0 1px 8px #19283488}button,nav{border:none;color:inherit;border-radius:40px;pointer-events:auto}button{background:none;cursor:pointer;justify-content:center;width:44px;height:44px;transition:background .35s,transform .25s,color .35s;-webkit-tap-highlight-color:transparent}button:active{transform:scale(.9)}button:focus-visible{outline:2px solid white}button:hover{background:#ffffff20}button[aria-pressed=true]{background:#fff9e9;color:#23363e}nav,.glass{background:#10212b59;box-shadow:inset 0 0 0 1px #ffffff38;backdrop-filter:blur(15px);-webkit-backdrop-filter:blur(15px)}nav{padding:4px;gap:3px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}#hint{position:absolute;bottom:calc(max(27px,env(safe-area-inset-bottom)) + 70px);transition:opacity 1s;font:12px system-ui}#time{align-self:flex-start;margin-top:12px}#sound[aria-pressed=true]{background:#fff9e9}#sound[aria-pressed=true] path:last-child{display:none}footer{gap:8px}footer>div{display:flex;gap:8px}
+@media(max-height:480px){main{padding:14px 20px}h1{font-size:32px}#hint{display:none}}
+</style></head><body>
+<canvas aria-label="Fjord beneath snow-streaked peaks. Drag or use the arrow keys to tilt. Tap the water to make ripples." tabindex="0"></canvas>
+<main><header><div><h1>Ridge</h1><small>Lofoten, Norway</small></div><small id="time" aria-live="polite">Golden hour</small></header>
+<footer><span id="hint">Drag to tilt · Tap the water</span>
+<nav aria-label="Light">
+<button title="Daylight" aria-label="Daylight" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+<button title="Golden hour" aria-label="Golden hour" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M2 16h20M6 20h12M7 16a5 5 0 0110 0M12 4v3M4 8l2 2m12 0 2-2"/></svg></button>
+<button title="Northern lights" aria-label="Northern lights" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M20.5 14A9 9 0 0110 3a9 9 0 1010.5 11Z M18 3v5m-2.5-2.5h5"/></svg></button></nav>
+<div><button class="glass" id="reset" title="Recenter view" aria-label="Recenter view"><svg viewBox="0 0 24 24"><path d="M4 10a8 8 0 118 10 8 8 0 01-6-3M4 4v6h6"/></svg></button>
+<button class="glass" id="sound" title="Wind and water" aria-label="Wind and water" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 10v4m4-8v12m5-15v18m5-14v10m4-7v4"/><path d="M3 21 21 3"/></svg></button></div>
+</footer></main><script src="ridge.js"></script></body></html>
