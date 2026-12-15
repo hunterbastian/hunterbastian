@@ -1,6 +1,5 @@
-'use strict';
 // Coast | A small software renderer. Coordinates and noise scales use a 640-unit high view.
-function coast(w, h, padX=0, padY=0) {
+export function coast(w, h, padX=0, padY=0) {
   const { sin, cos, abs, min, max, floor, sqrt, PI } = Math;
   // Extend the world on all sides so pitch and yaw never expose the canvas edges.
   const scale = 640 / (h-2*padY), span = w-2*padX;
@@ -248,7 +247,7 @@ function coast(w, h, padX=0, padY=0) {
 }
 
 // The webGL path samples the same shoreline and noise as the software renderer.
-function accelerate(gl) {
+export function accelerate(gl) {
   const vs = `#version 300 es
   void main() {
     vec2 q=vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);

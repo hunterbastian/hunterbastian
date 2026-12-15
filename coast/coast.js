@@ -1,5 +1,6 @@
+import { coast, accelerate } from './shore.js';
+
 (() => {
-  'use strict';
   const $=id=>document.getElementById(id);
   const root=document.querySelector('main');
   let beach=$('beach');

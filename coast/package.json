@@ -1,0 +1,11 @@
+{
+  "name": "coast",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "dev": "bun ./index.html",
+    "test": "bun test",
+    "build": "bun build ./index.html --target=browser --compile --minify --outdir=dist"
+  }
+}
