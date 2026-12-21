@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Lampless Wood</title>
+<meta name="claude:search" content="An open-world dark fantasy game played in the browser. You ride a horse through a forest of giant red mushrooms, drowned fens and bone barrows, carrying a lantern, and relight five lamps to bring back the sun. It looks like an engraved storybook plate, and works with keyboard and mouse, touch or a gamepad. Third-person horse riding adventure, 3D exploration game.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#101512">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@400;600&family=IM+Fell+English:ital@0;1&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="title">
+<canvas id="view" aria-label="The game world"></canvas>
+
+<section id="title">
+  <div>
+    <h1>The Lampless Wood</h1>
+    <p>When the sun went down for the last time, five lamps still burned in the wood. The Hollow Men have put them out. You have a horse, a lantern, and a little oil.</p>
+    <p id="status" role="status">Engraving the wood <b id="bar"><i></i></b></p>
+    <div class="row"><button id="ride" hidden>Ride out</button><button id="anew" class="plain" hidden>Begin again</button></div>
+    <p class="keys fine">Ride with W A S D, gallop with Shift, jump with Space. Raise the lantern with F, call the unicorn with C. Drag to look around.</p>
+    <p class="keys coarse">Left thumb rides, right thumb looks around. Push the left thumb all the way to gallop.</p>
+  </div>
+</section>
+
+<div id="hud">
+  <div id="vitals">
+    <svg viewBox="0 0 40 56" width="40" height="56" role="img" aria-label="Lantern oil">
+      <defs><clipPath id="oil"><rect id="oilRect" x="0" y="0" width="40" height="56"/></clipPath></defs>
+      <path d="M20 12c6 8 9 12 9 19a9 9 0 0 1-18 0c0-7 5-10 9-19Z" fill="#2a2d27"/>
+      <path clip-path="url(#oil)" d="M20 12c6 8 9 12 9 19a9 9 0 0 1-18 0c0-7 5-10 9-19Z" fill="#ffae4a"/>
+      <path d="M14 10h12l5 7v24l-4 6H13l-4-6V17zM17 10a3.2 3.2 0 1 1 6 0M9 17h22M9 41h22M12 47v3h16v-3" fill="none" stroke="#e9dfc6" stroke-width="1.6" stroke-linejoin="round"/>
+    </svg>
+    <div><div id="lamps" role="img" aria-label="Lamps lit"></div><div id="breath" role="img" aria-label="Horse's breath"><i></i></div></div>
+  </div>
+  <nav>
+    <button id="bMap" aria-label="Map" title="Map (M)"><svg viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14"/></svg></button>
+    <button id="bSound" aria-label="Sound" aria-pressed="true" title="Sound (N)"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="w" d="M16 9c1.5 1.8 1.5 4.2 0 6M18.5 6.5c3 3.3 3 7.700 0 11"/><path class="x" d="M16 9l5 6M21 9l-5 6"/></svg></button>
+  </nav>
+  <p id="caption" aria-live="polite"></p>
+  <p id="hint" aria-live="polite"></p>
+  <button id="prompt" hidden>Kindle the lamp <kbd>E</kbd></button>
+  <div id="stick"><i></i></div>
+  <div id="pads">
+    <button id="pCall" aria-label="Call the unicorn"><svg viewBox="0 0 24 24"><path d="M5 21c0-6 1-9 5-12L20 2l-6 9c2 2 3 4 2 6l-3 1-2-2c0 2 1 3 1 5zM10 9l4 2"/></svg></button>
+    <button id="pJump" aria-label="Jump"><svg viewBox="0 0 24 24"><path d="M4 18C6 8 14 6 20 13M20 13V7M20 13h-6"/></svg></button>
+    <button id="pFlare" aria-label="Raise the lantern"><svg viewBox="0 0 24 24"><path d="M12 7c3 4 4 5 4 8a4 4 0 0 1-8 0c0-3 2-4 4-8zM12 1v3M4 5l2 2M20 5l-2 2M1 13h3M20 13h3"/></svg></button>
+  </div>
+</div>
+
+<section id="page" role="dialog" aria-modal="true" aria-labelledby="pageTitle" hidden>
+  <article>
+    <canvas id="plate" width="960" height="600" aria-hidden="true"></canvas>
+    <h2 id="pageTitle"></h2>
+    <p id="pageText"></p>
+    <button id="turn">Ride on</button>
+  </article>
+</section>
+
+<section id="map" role="dialog" aria-modal="true" aria-label="Map of the wood" hidden>
+  <div><canvas id="chart" width="1100" height="1100"></canvas><button id="closeMap">Fold the map</button></div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.159.0/build/three.min.js"></script>
+<script src="js/util.js"></script>
+<script src="js/ink.js"></script>
+<script src="js/flora.js"></script>
+<script src="js/steed.js"></script>
+<script src="js/world.js"></script>
+<script src="js/sound.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
