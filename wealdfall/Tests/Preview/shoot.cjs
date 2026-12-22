@@ -1,0 +1,7 @@
+// node shoot.cjs <geometry dir> <three/build dir> <out dir>
+const { chromium } = require('playwright'), http = require('http'), fs = require('fs'), path = require('path');
+const port = +process.env.PORT || 8199, [, , geo, three, out] = process.argv;
+const shots = JSON.parse(fs.readFileSync(path.join(__dirname, 'shots.json')));
+const srv = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/pv/') ? path.join(geo, path.basename(u)) : u === '/' ? path.join(__dirname, 'view.html') : path.join(three, path.basename(u)); if (!fs.existsSync(f)) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': u === '/' ? 'text/html' : u.endsWith('.js') ? 'text/javascript' : 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(port);
+(async () => { const b = await chromium.launch(), p = await b.newPage({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: +process.env.SCALE || 1 }); p.on('console', m => m.type() === 'error' && console.log(m.text())); await p.goto('http://localhost:' + port + '/'); await p.waitForFunction(() => window.ready); p.setDefaultTimeout(0); if (process.env.PROBE) await p.evaluate(() => { window.probe = 1; });
+  for (const s of shots) { if (process.argv[5] && !process.argv[5].split(',').includes(s.name)) continue; await p.evaluate(a => window.shot(a), s); await p.screenshot({ path: path.join(out, s.name + '.png'), timeout: 0 }); console.log(s.name); } await b.close(); srv.close(); })();

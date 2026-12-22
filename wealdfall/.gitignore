@@ -1,0 +1,21 @@
+# Unity makes these
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/MemoryCaptures/
+/Build/
+/Builds/
+*.csproj.user
+/*.csproj
+/*.sln
+/*.slnx
+.vs/
+.idea/
+.DS_Store
+# .NET tests and server
+bin/
+obj/
+# never commit keys
+.env
