@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://dy2hdmhqlkfok"
+path="res://.godot/imported/dog_blur.glsl-79cef4ddbd93a45fa469d8e0c734f88c.res"
+
+[deps]
+
+source_file="res://painterly/shaders/dog_blur.glsl"
+dest_files=["res://.godot/imported/dog_blur.glsl-79cef4ddbd93a45fa469d8e0c734f88c.res"]
+
+[params]
+

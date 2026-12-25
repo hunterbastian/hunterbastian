@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cqd7m2n70dl0p"
+path="res://.godot/imported/composite.glsl-a8cf88e1244997812e6aedb7b4b11a60.res"
+
+[deps]
+
+source_file="res://painterly/shaders/composite.glsl"
+dest_files=["res://.godot/imported/composite.glsl-a8cf88e1244997812e6aedb7b4b11a60.res"]
+
+[params]
+

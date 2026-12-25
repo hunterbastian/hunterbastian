@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://bww3f3j1lqpiw"
+path="res://.godot/imported/guided_coef.glsl-ae87e3f7d6b7b71c7b024c01a942bae0.res"
+
+[deps]
+
+source_file="res://painterly/shaders/guided_coef.glsl"
+dest_files=["res://.godot/imported/guided_coef.glsl-ae87e3f7d6b7b71c7b024c01a942bae0.res"]
+
+[params]
+

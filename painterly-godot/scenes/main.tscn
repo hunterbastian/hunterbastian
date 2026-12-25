@@ -1,0 +1,124 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scenes/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://painterly/painterly_effect.gd" id="2_fx"]
+[ext_resource type="Shader" path="res://world/sky.gdshader" id="3_sky"]
+[ext_resource type="Shader" path="res://world/terrain.gdshader" id="4_terrain"]
+[ext_resource type="Shader" path="res://world/water.gdshader" id="5_water"]
+[ext_resource type="Script" path="res://world/terrain.gd" id="6_terrain"]
+[ext_resource type="Script" path="res://world/rocks.gd" id="7_rocks"]
+[ext_resource type="Script" path="res://player/player.gd" id="8_player"]
+
+[sub_resource type="ShaderMaterial" id="sky_mat"]
+shader = ExtResource("3_sky")
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("sky_mat")
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 3
+ambient_light_energy = 1.0
+reflected_light_source = 2
+tonemap_mode = 4
+ssao_enabled = true
+ssao_radius = 2.0
+ssao_intensity = 2.5
+fog_enabled = true
+fog_light_color = Color(0.72, 0.75, 0.77, 1)
+fog_density = 0.004
+fog_aerial_perspective = 0.6
+fog_sky_affect = 0.0
+
+[sub_resource type="CompositorEffect" id="painterly"]
+resource_name = "Painterly"
+script = ExtResource("2_fx")
+
+[sub_resource type="Compositor" id="compositor"]
+compositor_effects = Array[CompositorEffect]([SubResource("painterly")])
+
+[sub_resource type="ShaderMaterial" id="terrain_mat"]
+shader = ExtResource("4_terrain")
+
+[sub_resource type="ShaderMaterial" id="water_mat"]
+shader = ExtResource("5_water")
+
+[sub_resource type="PlaneMesh" id="sea_mesh"]
+material = SubResource("water_mat")
+size = Vector2(1600, 1600)
+subdivide_width = 160
+subdivide_depth = 160
+
+[sub_resource type="StandardMaterial3D" id="player_mat"]
+albedo_color = Color(0.92, 0.91, 0.88, 1)
+roughness = 0.6
+
+[sub_resource type="CapsuleMesh" id="player_mesh"]
+material = SubResource("player_mat")
+radius = 0.4
+height = 1.8
+
+[sub_resource type="CapsuleShape3D" id="player_shape"]
+radius = 0.4
+height = 1.8
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+compositor = SubResource("compositor")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+transform = Transform3D(-0.2203, -0.2928, 0.9305, 0, 0.9539, 0.3002, -0.9754, 0.0661, -0.2101, 0, 50, 0)
+light_color = Color(1, 0.95, 0.86, 1)
+light_energy = 1.4
+shadow_enabled = true
+directional_shadow_max_distance = 250.0
+
+[node name="Terrain" type="StaticBody3D" parent="."]
+script = ExtResource("6_terrain")
+material = SubResource("terrain_mat")
+
+[node name="Rocks" type="StaticBody3D" parent="."]
+script = ExtResource("7_rocks")
+material = SubResource("terrain_mat")
+
+[node name="Sea" type="MeshInstance3D" parent="."]
+mesh = SubResource("sea_mesh")
+cast_shadow = 0
+
+[node name="Player" type="CharacterBody3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 22, 20, -50)
+collision_layer = 2
+script = ExtResource("8_player")
+
+[node name="Mesh" type="MeshInstance3D" parent="Player"]
+mesh = SubResource("player_mesh")
+
+[node name="Collision" type="CollisionShape3D" parent="Player"]
+shape = SubResource("player_shape")
+
+[node name="CameraPivot" type="Node3D" parent="Player"]
+position = Vector3(0, 0.7, 0)
+rotation = Vector3(-0.12, -1.86, 0)
+
+[node name="SpringArm" type="SpringArm3D" parent="Player/CameraPivot"]
+position = Vector3(0.6, 0, 0)
+spring_length = 5.5
+margin = 0.2
+
+[node name="Camera" type="Camera3D" parent="Player/CameraPivot/SpringArm"]
+fov = 70.0
+far = 2000.0
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="Label" type="Label" parent="HUD"]
+offset_left = 16.0
+offset_top = 12.0
+offset_right = 600.0
+offset_bottom = 90.0
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.6)
+theme_override_font_sizes/font_size = 14

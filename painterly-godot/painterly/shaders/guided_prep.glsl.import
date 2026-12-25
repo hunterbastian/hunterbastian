@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://c5o0wgw5i6c4h"
+path="res://.godot/imported/guided_prep.glsl-191879ebd9da36bf831b84a37b2c5ff9.res"
+
+[deps]
+
+source_file="res://painterly/shaders/guided_prep.glsl"
+dest_files=["res://.godot/imported/guided_prep.glsl-191879ebd9da36bf831b84a37b2c5ff9.res"]
+
+[params]
+
