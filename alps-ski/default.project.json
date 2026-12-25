@@ -1,0 +1,49 @@
+{
+  "name": "Firn",
+  "tree": {
+    "$className": "DataModel",
+    "ReplicatedFirst": { "Loading": { "$path": "src/first/Loading.client.luau" } },
+    "ReplicatedStorage": { "Shared": { "$path": "src/shared" } },
+    "ServerScriptService": { "Server": { "$path": "src/server" } },
+    "StarterPlayer": {
+      "StarterPlayerScripts": { "Client": { "$path": "src/client" } }
+    },
+    "Players": { "$properties": { "CharacterAutoLoads": false } },
+    "Workspace": {
+      "$properties": { "StreamingEnabled": false },
+      "Terrain": {
+        "Clouds": {
+          "$className": "Clouds",
+          "$properties": { "Cover": 0.48, "Density": 0.32, "Color": [1, 0.97, 0.94] }
+        }
+      }
+    },
+    "Lighting": {
+      "$properties": {
+        "ClockTime": 9.1,
+        "GeographicLatitude": 46,
+        "Brightness": 2.6,
+        "Ambient": [0.4, 0.45, 0.53],
+        "OutdoorAmbient": [0.5, 0.56, 0.66],
+        "EnvironmentDiffuseScale": 0.7,
+        "EnvironmentSpecularScale": 0.5,
+        "ExposureCompensation": -0.15,
+        "GlobalShadows": true,
+        "ShadowSoftness": 0.25
+      },
+      "Atmosphere": {
+        "$className": "Atmosphere",
+        "$properties": {
+          "Density": 0.24, "Offset": 0.1, "Haze": 1.3, "Glare": 0.25,
+          "Color": [0.78, 0.85, 0.93], "Decay": [0.98, 0.83, 0.71]
+        }
+      },
+      "Bloom": { "$className": "BloomEffect", "$properties": { "Intensity": 0.35, "Size": 30, "Threshold": 1.6 } },
+      "SunRays": { "$className": "SunRaysEffect", "$properties": { "Intensity": 0.06, "Spread": 0.7 } },
+      "Grade": {
+        "$className": "ColorCorrectionEffect",
+        "$properties": { "Contrast": 0.08, "Saturation": -0.06, "TintColor": [1, 0.985, 0.965] }
+      }
+    }
+  }
+}
