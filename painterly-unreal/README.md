@@ -3,9 +3,22 @@
 The Godot scene and paint effect, rebuilt for Unreal. No C++: a script assembles it in the editor.
 
 **Status:** not yet opened in Unreal. The shaders compile with Microsoft's DXC, the compiler Unreal uses, and were
-run on this scene in a browser. The script was run against a mock of Unreal's 5.6 Python API. Expect that a first run could still need a fix.
+run on this scene in a browser. The script was run against a mock of Unreal's Python API, and every
+name it uses was checked against the 5.9 docs. The Mac launcher was tested with a stand-in for the editor. Expect that a first run could still need a fix.
 
-## Set it up
+## Launch it on a Mac
+
+Needs macOS 14.5 or newer, 16 GB of memory, and the newest Unreal Engine 5 (5.9 as of December 2026) from the Epic Games Launcher.
+
+```sh
+bash launch_mac.command
+```
+
+It finds your newest Unreal, makes a project in `~/UnrealProjects/PainterlyCliffs` from the Third Person template, builds
+the scene (Unreal opens and closes once), and reopens it on the level. Then press **Play**. Later runs skip straight to opening it.
+`--check` shows what it found without changing anything. `--rebuild` builds the scene again after you edit the shaders.
+
+## Or set it up by hand
 
 1. In Unreal 5.4 or newer, create a **Third Person** project (Blueprint). It gives you a character to walk around with.
 2. **Edit > Plugins**: make sure **Python Editor Script Plugin** is on. Restart if asked.
@@ -45,6 +58,7 @@ If it runs slowly, delete `PC_Clouds` first, then lower the screen percentage.
 
 | File | |
 | --- | --- |
+| `launch_mac.command` | One-step launch on a Mac |
 | `build_painterly_cliffs.py` | Builds the materials and level |
 | `painterly_cliffs.glb` | Cliffs, boulders and sea. Also opens in Blender, Unity and Godot |
 | `shaders/` | The code inside each material's Custom node |
