@@ -1,0 +1,2182 @@
+<roblox version="4">
+  <Item class="Lighting" referent="0">
+    <Properties>
+      <string name="Name">Lighting</string>
+      <Color3 name="Ambient">
+        <R>0.42</R>
+        <G>0.44</G>
+        <B>0.4</B>
+      </Color3>
+      <float name="Brightness">2.4</float>
+      <float name="ClockTime">15.2</float>
+      <float name="EnvironmentDiffuseScale">0.6</float>
+      <float name="EnvironmentSpecularScale">0.4</float>
+      <float name="GeographicLatitude">23</float>
+      <bool name="GlobalShadows">true</bool>
+      <Color3 name="OutdoorAmbient">
+        <R>0.62</R>
+        <G>0.64</G>
+        <B>0.58</B>
+      </Color3>
+    </Properties>
+    <Item class="Atmosphere" referent="1">
+      <Properties>
+        <string name="Name">Atmosphere</string>
+        <Color3 name="Color">
+          <R>0.85</R>
+          <G>0.9</G>
+          <B>0.8</B>
+        </Color3>
+        <Color3 name="Decay">
+          <R>0.92</R>
+          <G>0.8</G>
+          <B>0.84</B>
+        </Color3>
+        <float name="Density">0.36</float>
+        <float name="Glare">0.15</float>
+        <float name="Haze">2.2</float>
+        <float name="Offset">0.1</float>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="Players" referent="2">
+    <Properties>
+      <string name="Name">Players</string>
+      <bool name="CharacterAutoLoads">false</bool>
+    </Properties>
+  </Item>
+  <Item class="ReplicatedStorage" referent="3">
+    <Properties>
+      <string name="Name">ReplicatedStorage</string>
+    </Properties>
+    <Item class="Folder" referent="4">
+      <Properties>
+        <string name="Name">Remotes</string>
+      </Properties>
+      <Item class="RemoteEvent" referent="5">
+        <Properties>
+          <string name="Name">SetCreature</string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Folder" referent="6">
+      <Properties>
+        <string name="Name">Shared</string>
+      </Properties>
+      <Item class="ModuleScript" referent="7">
+        <Properties>
+          <string name="Name">Body</string>
+          <string name="Source"><![CDATA[--[[
+	Body: everything derived from a creature's shape, worked out once per
+	build. Motion reads this every frame; nothing in here changes while the
+	creature walks.
+
+	Coordinates are the creature's root frame: ground at y = 0, forward is
+	-Z (Roblox's LookVector), right is +X.
+
+	What gets derived, and from what:
+	  ride height and pitch   fitted so every leg can reach the ground
+	  foot rest positions     under each hip, splayed by the leg's splay
+	  gait groups             from leg count: alternating, trot, tripod, ripple
+	  step duration           from leg length (longer legs step slower)
+	  walk speed              stride over step time, so speed follows leg length
+	  neck and tail           whatever lies ahead of the front legs and behind
+	                          the rear legs gets springy follow-through
+]]
+
+local Body = {}
+
+local SOCKET_DEPTH = 0.72 -- hips sit this far out from the spine, as a share of radius
+
+local function cr(p0, p1, p2, p3, t)
+	local t2 = t * t
+	local t3 = t2 * t
+	return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+end
+
+local function crd(p0, p1, p2, p3, t)
+	local t2 = t * t
+	return 0.5 * ((-p0 + p2) + 2 * (2 * p0 - 5 * p1 + 4 * p2 - p3) * t + 3 * (-p0 + 3 * p1 - 3 * p2 + p3) * t2)
+end
+
+-- Node k of a side-view spine, with mirrored phantom nodes past each end.
+local function node(pts, k)
+	local n = #pts
+	if k < 1 then
+		local a, b = pts[1], pts[2]
+		return 2 * a.x - b.x, 2 * a.y - b.y, a.r
+	elseif k > n then
+		local a, b = pts[n], pts[n - 1]
+		return 2 * a.x - b.x, 2 * a.y - b.y, a.r
+	end
+	local p = pts[k]
+	return p.x, p.y, p.r
+end
+
+-- Point, tangent and radius on the side-view spine at node parameter u (0 .. n-1).
+local function sample2(pts, u)
+	local n = #pts
+	local i = math.clamp(math.floor(u), 0, n - 2)
+	local t = math.clamp(u - i, 0, 1)
+	local x0, y0, r0 = node(pts, i)
+	local x1, y1, r1 = node(pts, i + 1)
+	local x2, y2, r2 = node(pts, i + 2)
+	local x3, y3, r3 = node(pts, i + 3)
+	local x, y = cr(x0, x1, x2, x3, t), cr(y0, y1, y2, y3, t)
+	local dx, dy = crd(x0, x1, x2, x3, t), crd(y0, y1, y2, y3, t)
+	local len = math.sqrt(dx * dx + dy * dy)
+	if len < 1e-6 then
+		dx, dy, len = 1, 0, 1
+	end
+	local r = math.max(cr(r0, r1, r2, r3, t), 0.05)
+	return x, y, dx / len, dy / len, r
+end
+Body.sample2 = sample2
+
+local function hexToRgb(hex)
+	local v = tonumber(string.sub(hex, 2), 16) or 0
+	return bit32.rshift(v, 16) % 256, bit32.rshift(v, 8) % 256, v % 256
+end
+
+local function mixHex(a, b, t)
+	local r1, g1, b1 = hexToRgb(a)
+	local r2, g2, b2 = hexToRgb(b)
+	local function ch(x, y)
+		return math.clamp(math.floor(x + (y - x) * t + 0.5), 0, 255)
+	end
+	return string.format("#%02x%02x%02x", ch(r1, r2), ch(g1, g2), ch(b1, b2))
+end
+Body.mixHex = mixHex
+
+local function smooth(e0, e1, x)
+	if e1 <= e0 then
+		return if x >= e1 then 1 else 0
+	end
+	local t = math.clamp((x - e0) / (e1 - e0), 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+function Body.build(def, tuning)
+	tuning = tuning or {}
+	local spacing = math.clamp(tuning.BeadSpacing or 0.55, 0.25, 1.5)
+
+	-- 1. Normalise so the lowest belly point is at y = 0.
+	local minBelly = math.huge
+	for _, p in def.spine do
+		minBelly = math.min(minBelly, p.y - p.r)
+	end
+	local pts = {}
+	for i, p in def.spine do
+		pts[i] = { x = p.x, y = p.y - minBelly, r = p.r }
+	end
+	local n = #pts
+
+	-- 2. Arc length, so leg positions and beads are spread evenly.
+	local SUB = 16
+	local arcU, arcS = { 0 }, { 0 }
+	local px, py = sample2(pts, 0)
+	local total = 0
+	for k = 1, (n - 1) * SUB do
+		local u = k / SUB
+		local x, y = sample2(pts, u)
+		total += math.sqrt((x - px) ^ 2 + (y - py) ^ 2)
+		arcU[k + 1] = u
+		arcS[k + 1] = total
+		px, py = x, y
+	end
+	local function uAtS(s)
+		s = math.clamp(s, 0, total)
+		local lo, hi = 1, #arcS
+		while hi - lo > 1 do
+			local mid = (lo + hi) // 2
+			if arcS[mid] < s then
+				lo = mid
+			else
+				hi = mid
+			end
+		end
+		local span = arcS[hi] - arcS[lo]
+		local f = if span > 1e-9 then (s - arcS[lo]) / span else 0
+		return arcU[lo] + (arcU[hi] - arcU[lo]) * f
+	end
+	local function sAtU(u)
+		local k = math.clamp(u * SUB, 0, #arcS - 1)
+		local i = math.floor(k)
+		local f = k - i
+		local a = arcS[i + 1]
+		local b = arcS[math.min(i + 2, #arcS)]
+		return a + (b - a) * f
+	end
+
+	-- 3. Fit ride height and pitch so each leg stands at its stance height.
+	local legInfo = {}
+	local mf, mg = 0, 0
+	for k, leg in def.legs do
+		local u = uAtS(leg.t * total)
+		local x, y, tx, ty, r = sample2(pts, u)
+		local nx, ny = -ty, tx -- up normal in the side view
+		local theta = math.rad(leg.hipAngle)
+		local sf = x + nx * math.cos(theta) * r * SOCKET_DEPTH
+		local sy = y + ny * math.cos(theta) * r * SOCKET_DEPTH
+		local L = leg.upper + leg.lower
+		local ankle = leg.thickness * 0.9
+		local h = leg.stance * L + ankle
+		legInfo[k] = { u = u, sf = sf, sy = sy, h = h, L = L, ankle = ankle }
+		mf += sf
+		mg += h - sy
+	end
+	local nl = #def.legs
+	local pitch = 0
+	if nl > 0 then
+		mf /= nl
+		mg /= nl
+		local var, cov = 0, 0
+		for _, li in legInfo do
+			var += (li.sf - mf) ^ 2
+			cov += (li.sf - mf) * (li.h - li.sy - mg)
+		end
+		if var > 0.25 then
+			pitch = math.clamp(math.atan(cov / var), -0.45, 0.45)
+		end
+	end
+	local cp, sp = math.cos(pitch), math.sin(pitch)
+	local function rot(f, y)
+		return f * cp - y * sp, f * sp + y * cp
+	end
+	local y0 = 0
+	if nl > 0 then
+		for _, li in legInfo do
+			local _, ry = rot(li.sf, li.sy)
+			y0 += li.h - ry
+		end
+		y0 /= nl
+	end
+	-- keep the belly just off the ground; short legs on a thick body crouch
+	local minY = math.huge
+	for _, p in pts do
+		local _, ry = rot(p.x, p.y)
+		minY = math.min(minY, ry - p.r)
+	end
+	y0 = math.max(y0, 0.05 - minY)
+
+	local function toRoot(f, y)
+		local rf, ry = rot(f, y)
+		return Vector3.new(0, ry + y0, -rf)
+	end
+
+	-- 4. Rest pose of the spine in the root frame.
+	local restNodes, nodeS, nodeR = {}, {}, {}
+	local top = 0
+	for i, p in pts do
+		restNodes[i] = toRoot(p.x, p.y)
+		nodeS[i] = sAtU(i - 1) / total
+		nodeR[i] = p.r
+		top = math.max(top, restNodes[i].Y + p.r)
+	end
+	local segLen = {}
+	for i = 1, n - 1 do
+		segLen[i] = (restNodes[i + 1] - restNodes[i]).Magnitude
+	end
+
+	-- 5. Legs: hips, foot rest positions, gait groups.
+	local legs = {}
+	local uRear, uFront = math.huge, -math.huge
+	local Lsum = 0
+	for k, leg in def.legs do
+		local li = legInfo[k]
+		uRear = math.min(uRear, li.u)
+		uFront = math.max(uFront, li.u)
+		Lsum += li.L
+		local x, y, tx, ty, r = sample2(pts, li.u)
+		local c3 = toRoot(x, y)
+		local nf, ny = rot(-ty, tx)
+		local up3 = Vector3.new(0, ny, -nf)
+		local theta = math.rad(leg.hipAngle)
+		local rank = nl - k -- 0 for the front pair
+		for _, side in { -1, 1 } do
+			local dir = up3 * math.cos(theta) + Vector3.new(side, 0, 0) * math.sin(theta)
+			local hip = c3 + dir * r * SOCKET_DEPTH
+			local reach = math.sqrt(math.max((0.96 * li.L) ^ 2 - (hip.Y - li.ankle) ^ 2, 0))
+			local out = math.min(leg.splay * li.L, reach * 0.9)
+			local home = Vector3.new(hip.X + side * out, 0, hip.Z)
+			table.insert(legs, {
+				pair = k,
+				side = side,
+				u = li.u,
+				hipAngle = theta,
+				socketDepth = r * SOCKET_DEPTH,
+				upper = leg.upper,
+				lower = leg.lower,
+				L = li.L,
+				thickness = leg.thickness,
+				ankle = li.ankle,
+				foot = leg.foot,
+				knee = leg.knee,
+				home = home,
+				restHip = hip,
+				group = (rank + (if side > 0 then 1 else 0)) % 2,
+			})
+		end
+	end
+	local Lavg = if nl > 0 then Lsum / nl else 2
+
+	-- 6. Which spine nodes get follow-through.
+	local tailEnd, neckStart = 0, n + 1
+	if nl > 0 then
+		for i = 1, n do
+			if (i - 1) < uRear - 0.35 then
+				tailEnd = i
+			end
+		end
+		for i = n, 1, -1 do
+			if (i - 1) > uFront + 0.35 then
+				neckStart = i
+			end
+		end
+		-- keep springs off the nodes that shape the curve around the hips
+		tailEnd = math.min(tailEnd, math.floor(uRear))
+		neckStart = math.max(neckStart, math.floor(uFront) + 3)
+	else
+		tailEnd = math.floor(n / 2) - 1
+		neckStart = math.floor(n / 2) + 2
+	end
+	local tRear = if nl > 0 then sAtU(uRear) / total else 0.4
+	local tFront = if nl > 0 then sAtU(uFront) / total else 0.6
+	local tMid = (tRear + tFront) / 2
+	local swayWeight, leanWeight = {}, {}
+	for i = 1, n do
+		swayWeight[i] = 0.35 + 2.2 * math.abs(nodeS[i] - tMid)
+		leanWeight[i] = if i <= tailEnd then (tailEnd - i + 1) / math.max(tailEnd, 1) else 0
+	end
+
+	-- 7. Parts: body beads, eyes, then five per leg.
+	local colors = def.colors
+	local parts = {}
+	local beads = {}
+	local s = 0
+	local guard = 0
+	local step = spacing
+	-- widen spacing on very long bodies so the part count stays sane
+	do
+		local count, ss = 0, 0
+		while ss <= total do
+			local _, _, _, _, r = sample2(pts, uAtS(ss))
+			ss += math.max(0.1, r * step)
+			count += 1
+		end
+		if count > 90 then
+			step *= count / 90
+		end
+	end
+	while s <= total + 1e-6 and guard < 200 do
+		guard += 1
+		local u = uAtS(s)
+		local _, _, _, _, r = sample2(pts, u)
+		local t = s / total
+		local col = colors.body
+		if t < tRear then
+			col = mixHex(colors.tail, colors.body, smooth(0, tRear, t))
+		elseif t > tFront then
+			col = mixHex(colors.body, colors.head, smooth(tFront, 1, t))
+		end
+		if math.floor(s / math.max(r * 2.6, 0.4)) % 2 == 0 then
+			col = mixHex(col, "#000000", 0.06)
+		end
+		table.insert(beads, { u = u, r = r })
+		table.insert(parts, { shape = "ball", size = Vector3.new(r * 2, r * 2, r * 2), color = col })
+		if s >= total then
+			break
+		end
+		s = math.min(s + math.max(0.1, r * step), total)
+	end
+
+	local headU = math.max(n - 1 - 0.55, 0)
+	local _, _, _, _, headR = sample2(pts, headU)
+	local eyeR = headR * 0.36
+	local eyeStart = #parts + 1
+	for _ = 1, 2 do
+		table.insert(parts, { shape = "ball", size = Vector3.new(eyeR * 2, eyeR * 2, eyeR * 2), color = colors.eye })
+		local pr = eyeR * 1.1
+		table.insert(parts, { shape = "ball", size = Vector3.new(pr, pr, pr), color = colors.pupil })
+	end
+
+	local legStart = #parts + 1
+	for _, leg in legs do
+		local th = leg.thickness
+		table.insert(parts, { shape = "cyl", size = Vector3.new(leg.upper, th * 2, th * 2), color = colors.leg })
+		table.insert(parts, { shape = "cyl", size = Vector3.new(leg.lower, th * 1.5, th * 1.5), color = colors.leg })
+		table.insert(parts, { shape = "ball", size = Vector3.new(th * 1.9, th * 1.9, th * 1.9), color = colors.leg })
+		table.insert(parts, { shape = "ball", size = Vector3.new(th * 1.5, th * 1.5, th * 1.5), color = colors.foot })
+		table.insert(parts, { shape = "ellipsoid", size = Vector3.new(th * 2.4, th * 1.1, leg.foot), color = colors.foot })
+	end
+
+	-- 8. Timing and speed. A foot travels about one leg length per step, and
+	-- longer legs swing slower, like a pendulum.
+	local stepDur = math.clamp(0.17 * math.sqrt(Lavg / 3), 0.1, 0.38)
+	if nl >= 3 then
+		stepDur *= 0.85 -- many-legged gaits take quicker, shorter steps
+	end
+	local walkSpeed = math.clamp(Lavg / (2 * stepDur), 5, 22) * (tuning.WalkSpeedScale or 1)
+
+	local maxR = 0
+	for _, p in pts do
+		maxR = math.max(maxR, p.r)
+	end
+	local centerY = 0
+	do
+		local uMid = if nl > 0 then (uRear + uFront) / 2 else (n - 1) / 2
+		local x, y = sample2(pts, uMid)
+		centerY = toRoot(x, y).Y
+	end
+
+	return {
+		def = def,
+		pts = pts,
+		n = n,
+		total = total,
+		uAtS = uAtS,
+		restNodes = restNodes,
+		nodeS = nodeS,
+		nodeR = nodeR,
+		segLen = segLen,
+		tailEnd = tailEnd,
+		neckStart = neckStart,
+		swayWeight = swayWeight,
+		leanWeight = leanWeight,
+		legs = legs,
+		beads = beads,
+		headU = headU,
+		headR = headR,
+		eyeR = eyeR,
+		eyeStart = eyeStart,
+		legStart = legStart,
+		parts = parts,
+		pitch = pitch,
+		rideHeight = y0,
+		centerY = centerY,
+		height = top,
+		width = maxR * 2,
+		legLength = Lavg,
+		stepDur = stepDur,
+		walkSpeed = walkSpeed,
+		gait = #def.legs,
+	}
+end
+
+return Body
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="8">
+        <Properties>
+          <string name="Name">Def</string>
+          <string name="Source"><![CDATA[--[[
+	Def: a creature, as data.
+
+	A creature is a spine plus leg pairs. Nothing about how it moves is stored
+	here; Body derives ride height, gait and step timing from the shape.
+
+	  spine   ordered tail tip -> nose. Each point is { x, y, r } in studs:
+	          x forward, y up (a side view), r the body radius there.
+	  legs    one entry per mirrored pair:
+	            t          where it attaches along the spine, 0 = tail tip, 1 = nose
+	            upper      hip to knee length
+	            lower      knee to ankle length
+	            thickness  leg radius at the hip
+	            hipAngle   degrees around the body, 0 = spine, 180 = belly
+	            splay      how far out the foot rests, as a share of leg length
+	            knee       "forward", "back" (bird-style) or "up" (insect-style)
+	            stance     how straight the leg stands, 0..1
+	            foot       foot length
+
+	The debug panel does not edit these directly. It sends a small params
+	table (preset + four sliders) and Def.build turns that into a creature, so
+	the server only ever validates five numbers.
+]]
+
+local Def = {}
+
+-- Slider ranges. legLength, spineLength and thickness are multipliers.
+Def.LIMITS = {
+	legPairs = { 1, 4 },
+	legLength = { 0.5, 1.8 },
+	spineLength = { 0.6, 1.6 },
+	thickness = { 0.5, 1.8 },
+}
+
+Def.PRESET_ORDER = { "biped", "quadruped", "hexapod" }
+
+Def.PRESETS = {
+	-- A long-tailed strider on two bird-like legs.
+	biped = {
+		label = "Biped",
+		legPairs = 1,
+		spine = {
+			{ -4.6, 3.10, 0.12 },
+			{ -3.6, 3.15, 0.22 },
+			{ -2.5, 3.25, 0.38 },
+			{ -1.4, 3.35, 0.62 },
+			{ -0.3, 3.45, 0.80 },
+			{ 0.8, 3.65, 0.78 },
+			{ 1.6, 4.10, 0.55 },
+			{ 2.1, 4.90, 0.36 },
+			{ 2.4, 5.80, 0.34 },
+			{ 2.9, 6.30, 0.48 },
+			{ 3.6, 6.20, 0.30 },
+		},
+		legZone = { rear = 0.32, front = 0.6, solo = 0.44 },
+		leg = { upper = 1.9, lower = 2.2, thickness = 0.34, hipAngle = 115, splay = 0.05, knee = "back", stance = 0.86, foot = 1.0 },
+		colors = { body = "#8f9d5e", tail = "#5f6b3c", head = "#a7b06c", leg = "#77844b", foot = "#4c5531", eye = "#f6f1e3", pupil = "#1c1b17" },
+	},
+
+	-- A long-necked grazer on four legs.
+	quadruped = {
+		label = "Quadruped",
+		legPairs = 2,
+		spine = {
+			{ -4.8, 2.60, 0.12 },
+			{ -4.0, 2.75, 0.22 },
+			{ -3.1, 2.95, 0.42 },
+			{ -2.1, 3.10, 0.72 },
+			{ -0.9, 3.20, 0.92 },
+			{ 0.4, 3.25, 0.92 },
+			{ 1.6, 3.40, 0.78 },
+			{ 2.4, 4.00, 0.50 },
+			{ 2.9, 4.90, 0.42 },
+			{ 3.3, 5.80, 0.40 },
+			{ 3.9, 6.20, 0.55 },
+			{ 4.6, 6.00, 0.34 },
+		},
+		legZone = { rear = 0.33, front = 0.58, solo = 0.45 },
+		leg = { upper = 1.5, lower = 1.6, thickness = 0.36, hipAngle = 120, splay = 0.06, knee = "mixed", stance = 0.88, foot = 0.8 },
+		colors = { body = "#c08a5b", tail = "#8a5a3a", head = "#d3a274", leg = "#a8774d", foot = "#5c3c28", eye = "#f6f1e3", pupil = "#1c1b17" },
+	},
+
+	-- A low, wide-stanced crawler on six legs.
+	hexapod = {
+		label = "Hexapod",
+		legPairs = 3,
+		spine = {
+			{ -3.8, 1.70, 0.18 },
+			{ -3.0, 1.80, 0.48 },
+			{ -2.0, 1.90, 0.66 },
+			{ -0.9, 1.95, 0.70 },
+			{ 0.2, 2.00, 0.66 },
+			{ 1.2, 2.05, 0.55 },
+			{ 2.0, 2.15, 0.50 },
+			{ 2.6, 2.30, 0.56 },
+			{ 3.2, 2.20, 0.32 },
+		},
+		legZone = { rear = 0.28, front = 0.72, solo = 0.5 },
+		leg = { upper = 1.5, lower = 2.1, thickness = 0.2, hipAngle = 95, splay = 0.55, knee = "up", stance = 0.42, foot = 0.5 },
+		colors = { body = "#5f7f8f", tail = "#3e5866", head = "#7d9cab", leg = "#4c6977", foot = "#2c3e47", eye = "#f6f1e3", pupil = "#1c1b17" },
+	},
+}
+
+local function clampNumber(v, range, fallback)
+	if type(v) ~= "number" or v ~= v then
+		return fallback
+	end
+	return math.clamp(v, range[1], range[2])
+end
+
+function Def.defaultParams(preset: string?)
+	local name = preset
+	if not name or not Def.PRESETS[name] then
+		name = "quadruped"
+	end
+	return {
+		preset = name,
+		legPairs = Def.PRESETS[name].legPairs,
+		legLength = 1,
+		spineLength = 1,
+		thickness = 1,
+	}
+end
+
+-- Accepts anything (it may come from a client) and returns safe params.
+function Def.sanitize(params)
+	if type(params) ~= "table" then
+		return Def.defaultParams()
+	end
+	local base = Def.defaultParams(if type(params.preset) == "string" then params.preset else nil)
+	local L = Def.LIMITS
+	return {
+		preset = base.preset,
+		legPairs = math.floor(clampNumber(params.legPairs, L.legPairs, base.legPairs) + 0.5),
+		legLength = clampNumber(params.legLength, L.legLength, 1),
+		spineLength = clampNumber(params.spineLength, L.spineLength, 1),
+		thickness = clampNumber(params.thickness, L.thickness, 1),
+	}
+end
+
+function Def.build(params)
+	params = Def.sanitize(params)
+	local P = Def.PRESETS[params.preset]
+
+	local minX, maxX = math.huge, -math.huge
+	for _, n in P.spine do
+		minX = math.min(minX, n[1])
+		maxX = math.max(maxX, n[1])
+	end
+	local cx = (minX + maxX) / 2
+
+	local spine = {}
+	for i, n in P.spine do
+		spine[i] = { x = (n[1] - cx) * params.spineLength, y = n[2], r = n[3] * params.thickness }
+	end
+
+	local legs = {}
+	local count = params.legPairs
+	local zone = P.legZone
+	for k = 1, count do
+		local t = if count == 1 then zone.solo else zone.rear + (zone.front - zone.rear) * (k - 1) / (count - 1)
+		local knee = P.leg.knee
+		if knee == "mixed" then
+			-- quadruped style: the front pair's elbows point back, the rest forward
+			knee = if count > 1 and k == count then "back" else "forward"
+		end
+		legs[k] = {
+			t = t,
+			upper = P.leg.upper * params.legLength,
+			lower = P.leg.lower * params.legLength,
+			thickness = P.leg.thickness * math.sqrt(params.thickness),
+			hipAngle = P.leg.hipAngle,
+			splay = P.leg.splay,
+			knee = knee,
+			stance = P.leg.stance,
+			foot = P.leg.foot * math.sqrt(params.legLength),
+		}
+	end
+
+	return {
+		name = P.label,
+		preset = params.preset,
+		params = params,
+		spine = spine,
+		legs = legs,
+		colors = P.colors,
+	}
+end
+
+local GAITS = { "alternating walk", "trot", "tripod", "ripple" }
+
+function Def.gaitName(legPairs: number): string
+	return GAITS[math.clamp(legPairs, 1, #GAITS)]
+end
+
+return Def
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="9">
+        <Properties>
+          <string name="Name">Motion</string>
+          <string name="Source"><![CDATA[--[[
+	Motion: makes a Body walk. Call update() once per frame with the
+	creature's root CFrame (ground level under it, facing its heading) and it
+	fills self.out with one CFrame per part in body.parts.
+
+	The movement itself comes from outside (a Humanoid in the game, a test
+	script in tests/). Motion only decides how a body would look doing it:
+
+	  feet      stay planted in the world. When one falls too far behind its
+	            rest spot it steps, but only while the other gait group is on
+	            the ground, so legs alternate the way the gait says.
+	  legs      two-bone IK from hip to ankle; the knee bends toward a pole
+	            (forward, back, or up for insect legs).
+	  body      dips a little while feet are in the air, sways side to side in
+	            time with the steps, and banks into turns.
+	  neck/tail damped springs chase their rest pose with segment lengths
+	            kept fixed, so they lag, swing and settle (follow-through).
+
+	It uses only Vector3 and CFrame, so it runs unchanged in Lune for tests.
+]]
+
+local Motion = {}
+Motion.__index = Motion
+
+local ZERO = Vector3.new(0, 0, 0)
+local UP = Vector3.new(0, 1, 0)
+
+local function damp(a, b, k, dt)
+	return a + (b - a) * (1 - math.exp(-k * dt))
+end
+
+local function wrapAngle(a)
+	a = (a + math.pi) % (2 * math.pi)
+	if a < 0 then
+		a += 2 * math.pi
+	end
+	return a - math.pi
+end
+
+local function yawOf(cf)
+	local look = cf.LookVector
+	return math.atan2(-look.X, -look.Z)
+end
+
+local function flatDist(a, b)
+	local dx, dz = a.X - b.X, a.Z - b.Z
+	return math.sqrt(dx * dx + dz * dz)
+end
+
+-- Catmull-Rom through a list of Vector3 nodes, with mirrored phantom ends.
+local function vnode(list, k, n)
+	if k < 1 then
+		return list[1] * 2 - list[2]
+	elseif k > n then
+		return list[n] * 2 - list[n - 1]
+	end
+	return list[k]
+end
+
+local function sampleV(list, n, u)
+	local i = math.clamp(math.floor(u), 0, n - 2)
+	local t = math.clamp(u - i, 0, 1)
+	local p0, p1, p2, p3 = vnode(list, i, n), vnode(list, i + 1, n), vnode(list, i + 2, n), vnode(list, i + 3, n)
+	local a = p1 * 2
+	local b = p2 - p0
+	local c = p0 * 2 - p1 * 5 + p2 * 4 - p3
+	local d = p1 * 3 - p0 - p2 * 3 + p3
+	local t2 = t * t
+	local pos = (a + b * t + c * t2 + d * (t2 * t)) * 0.5
+	local tan = (b + c * (2 * t) + d * (3 * t2)) * 0.5
+	if tan.Magnitude < 1e-6 then
+		tan = p2 - p1
+	end
+	return pos, tan.Unit
+end
+Motion.sampleV = sampleV
+
+-- A CFrame whose X axis runs from a to b (Roblox cylinders lie along X).
+local function segment(a, b)
+	local d = b - a
+	local len = d.Magnitude
+	local x = if len > 1e-5 then d / len else Vector3.new(1, 0, 0)
+	local ref = if math.abs(x.Y) < 0.95 then UP else Vector3.new(1, 0, 0)
+	local z = x:Cross(ref).Unit
+	local y = z:Cross(x)
+	return CFrame.fromMatrix((a + b) * 0.5, x, y, z)
+end
+
+-- Two-bone IK. Returns the knee and the (reach-clamped) ankle.
+local function solveIK(hip, target, l1, l2, pole)
+	local d = target - hip
+	local dist = d.Magnitude
+	local dir = if dist > 1e-5 then d / dist else Vector3.new(0, -1, 0)
+	dist = math.clamp(dist, math.abs(l1 - l2) + 0.02, (l1 + l2) * 0.999)
+	local a = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist)
+	local h = math.sqrt(math.max(l1 * l1 - a * a, 0))
+	local q = pole - dir * pole:Dot(dir)
+	if q.Magnitude < 1e-4 then
+		local ref = if math.abs(dir.Y) < 0.9 then UP else Vector3.new(1, 0, 0)
+		q = ref - dir * ref:Dot(dir)
+	end
+	return hip + dir * a + q.Unit * h, hip + dir * dist
+end
+Motion.solveIK = solveIK
+
+function Motion.new(body)
+	local self = setmetatable({}, Motion)
+	self.body = body
+	self.out = table.create(#body.parts, CFrame.new())
+	local n = body.n
+	self.nodes = table.create(n, ZERO)
+	self.vel = table.create(n, ZERO)
+	self.final = table.create(n, ZERO)
+	self.targets = table.create(n, ZERO)
+	self.prevTargets = table.create(n, ZERO)
+	self.feet = {}
+	for i = 1, #body.legs do
+		self.feet[i] = { pos = ZERO, from = ZERO, t = -1, target = ZERO, hip = ZERO }
+	end
+	self.velocity = ZERO
+	self.speed = 0
+	self.angVel = 0
+	self.walkPhase = 0
+	self.bob = 0
+	self.bank = 0
+	self.airborne = false
+	self.ready = false
+	self.onStep = nil -- optional function(legIndex, worldPos)
+	return self
+end
+
+function Motion:reset(rootCF, ground)
+	local body = self.body
+	for i, rest in body.restNodes do
+		local p = rootCF:PointToWorldSpace(rest)
+		self.nodes[i] = p
+		self.vel[i] = ZERO
+		self.final[i] = p
+		self.targets[i] = p
+		self.prevTargets[i] = p
+	end
+	local y = rootCF.Position.Y
+	for i, leg in body.legs do
+		local f = self.feet[i]
+		local p = rootCF:PointToWorldSpace(leg.home)
+		local gy = ground(p.X, p.Z, y + leg.L) or y
+		f.pos = Vector3.new(p.X, gy, p.Z)
+		f.from = f.pos
+		f.target = f.pos
+		f.t = -1
+	end
+	self.lastPos = rootCF.Position
+	self.lastYaw = yawOf(rootCF)
+	self.velocity = ZERO
+	self.speed = 0
+	self.angVel = 0
+	self.bob = 0
+	self.bank = 0
+	self.ready = true
+end
+
+-- True when no leg of another gait group is in the air (early in its swing).
+function Motion:_groupFree(group)
+	for j, leg in self.body.legs do
+		if leg.group ~= group then
+			local t = self.feet[j].t
+			if t >= 0 and t < 0.8 then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+-- Spring chain for the tail (dir = -1, towards the tip) or neck (dir = 1).
+function Motion:_chain(from, to, dir, stiffness, damping, dt)
+	local body = self.body
+	if from < 1 or from > body.n then
+		return
+	end
+	local count = math.abs(to - from) + 1
+	local j = 0
+	for i = from, to, dir do
+		j += 1
+		local parent = self.final[i - dir]
+		local seg = if dir < 0 then body.segLen[i] else body.segLen[i - 1]
+		-- stiffer near the body, looser toward the tip, so it whips
+		local k = stiffness * (1 - 0.55 * (j - 1) / math.max(count - 1, 1))
+		local p, v = self.nodes[i], self.vel[i]
+		local target = self.targets[i]
+		local targetVel = (target - self.prevTargets[i]) / dt
+		v += (target - p) * (k * dt)
+		v = targetVel + (v - targetVel) * math.exp(-damping * dt)
+		local q = p + v * dt
+		local d = q - parent
+		local len = d.Magnitude
+		if len > 1e-5 then
+			q = parent + d * (seg / len)
+		end
+		self.vel[i] = (q - p) / dt
+		self.nodes[i] = q
+		self.final[i] = q
+	end
+end
+
+function Motion:update(dt, rootCF, ground, tuning)
+	local body = self.body
+	tuning = tuning or {}
+	if not self.ready or (rootCF.Position - self.lastPos).Magnitude > 30 then
+		self:reset(rootCF, ground)
+	end
+	dt = math.clamp(dt, 1 / 480, 1 / 15)
+
+	local pos = rootCF.Position
+	local yaw = yawOf(rootCF)
+
+	-- how fast, and how sharply turning
+	local raw = (pos - self.lastPos) / dt
+	raw = Vector3.new(raw.X, 0, raw.Z)
+	self.velocity = self.velocity:Lerp(raw, 1 - math.exp(-12 * dt))
+	local speed = self.velocity.Magnitude
+	if speed < 0.05 then
+		speed = 0
+	end
+	self.speed = speed
+	self.angVel = damp(self.angVel, math.clamp(wrapAngle(yaw - self.lastYaw) / dt, -8, 8), 8, dt)
+	self.lastPos, self.lastYaw = pos, yaw
+
+	local gait = math.min(speed / body.walkSpeed, 1.5)
+	self.walkPhase += dt / body.stepDur * math.pi * math.min(gait, 1.2)
+
+	local groundHere = ground(pos.X, pos.Z, pos.Y + 2)
+	local airborne = groundHere == nil or pos.Y - groundHere > 0.8
+	local landed = self.airborne and not airborne
+	self.airborne = airborne
+
+	-- body frame: bob and bank into turns
+	self.bank = damp(self.bank, math.clamp(self.angVel * gait * (tuning.TurnBank or 0.08), -0.3, 0.3), 6, dt)
+	local bodyCF = rootCF * CFrame.new(0, self.bob, 0) * CFrame.Angles(0, 0, self.bank)
+	local fwd, right = bodyCF.LookVector, bodyCF.RightVector
+
+	-- spine targets: rest pose plus a travelling side-to-side wave, and the
+	-- tail swung toward the outside of a turn
+	local swayAmp = (tuning.SwayAmount or 1) * 0.05 * body.legLength * math.min(gait, 1)
+	local lean = self.angVel * (tuning.TurnLean or 0.35) * 0.25 * body.legLength * math.min(gait + 0.3, 1)
+	for i, rest in body.restNodes do
+		local lat = swayAmp * math.sin(self.walkPhase - body.nodeS[i] * 5) * body.swayWeight[i] + lean * body.leanWeight[i]
+		self.prevTargets[i] = self.targets[i]
+		self.targets[i] = bodyCF:PointToWorldSpace(rest + Vector3.new(lat, 0, 0))
+	end
+
+	-- torso follows exactly; neck and tail chase with springs
+	for i = body.tailEnd + 1, body.neckStart - 1 do
+		local p = self.targets[i]
+		self.vel[i] = (p - self.nodes[i]) / dt
+		self.nodes[i] = p
+		self.final[i] = p
+	end
+	self:_chain(body.tailEnd, 1, -1, tuning.TailStiffness or 55, tuning.TailDamping or 7, dt)
+	self:_chain(body.neckStart, body.n, 1, tuning.NeckStiffness or 120, tuning.NeckDamping or 11, dt)
+
+	local final, n, out = self.final, body.n, self.out
+
+	-- body beads along the animated spine
+	for b, bead in body.beads do
+		local p = sampleV(final, n, bead.u)
+		out[b] = CFrame.new(p)
+	end
+
+	-- eyes
+	do
+		local c, T = sampleV(final, n, body.headU)
+		local up = right:Cross(T).Unit
+		local rt = T:Cross(up).Unit
+		local k = body.eyeStart
+		for _, side in { -1, 1 } do
+			local eye = c + (up * 0.42 + rt * (side * 0.78)).Unit * (body.headR * 0.86) + T * (body.headR * 0.2)
+			local pupil = eye + (T * 0.55 + rt * (side * 0.6) + up * 0.08).Unit * (body.eyeR * 0.62)
+			out[k] = CFrame.new(eye)
+			out[k + 1] = CFrame.new(pupil)
+			k += 2
+		end
+	end
+
+	-- legs: hips on the animated spine, then where each foot should be
+	local stepHeight = tuning.StepHeight or 0.16
+	local trigger = tuning.StepTrigger or 0.95
+	local lead = tuning.LeadTime or 1
+	local settle = tuning.SettleDistance or 0.22
+	local stepSpeed = tuning.StepSpeed or 1
+	local legs, feet = body.legs, self.feet
+
+	local targets = self.targets
+	for i, leg in legs do
+		local f = feet[i]
+		-- hips ride the torso's pose, not the springy neck and tail
+		local c, T = sampleV(targets, n, leg.u)
+		local up = right:Cross(T).Unit
+		local rt = T:Cross(up).Unit
+		local dir = up * math.cos(leg.hipAngle) + rt * (leg.side * math.sin(leg.hipAngle))
+		f.hip = c + dir * leg.socketDepth
+		if not airborne then
+			local home = rootCF:PointToWorldSpace(leg.home)
+			local target = home + self.velocity * (body.stepDur * lead)
+			local gy = ground(target.X, target.Z, pos.Y + leg.L) or pos.Y
+			f.target = Vector3.new(target.X, gy, target.Z)
+		end
+	end
+
+	if airborne then
+		-- legs hang and paddle a little
+		for i, leg in legs do
+			local f = feet[i]
+			local hang = f.hip - UP * (leg.L * 0.78) + fwd * (leg.L * 0.1) + right * (leg.side * leg.L * 0.12)
+			f.pos = f.pos:Lerp(hang, 1 - math.exp(-14 * dt))
+			f.t = -1
+		end
+	else
+		local started = {}
+		for i, leg in legs do
+			local f = feet[i]
+			if landed then
+				f.t = 0
+				f.from = f.pos
+			elseif f.t < 0 then
+				local d = flatDist(f.pos, f.target)
+				local trig = math.max(leg.L * settle, speed * body.stepDur * 2 * trigger)
+				if d > leg.L * 3 then
+					f.pos = f.target
+				elseif d > trig and (self:_groupFree(leg.group) or d > trig * 1.7) then
+					f.t = 0
+					f.from = f.pos
+					started[leg.group] = trig
+				end
+			end
+		end
+		-- legs in the same group step together, which keeps the gait tidy
+		for i, leg in legs do
+			local f = feet[i]
+			local trig = started[leg.group]
+			if trig and f.t < 0 and flatDist(f.pos, f.target) > trig * 0.35 then
+				f.t = 0
+				f.from = f.pos
+			end
+		end
+		for i, leg in legs do
+			local f = feet[i]
+			if f.t >= 0 then
+				f.t += dt / body.stepDur * stepSpeed
+				local k = math.min(f.t, 1)
+				local e = k * k * (3 - 2 * k)
+				f.pos = f.from:Lerp(f.target, e) + UP * (math.sin(math.pi * k) * leg.L * stepHeight)
+				if f.t >= 1 then
+					f.t = -1
+					f.pos = f.target
+					if self.onStep then
+						self.onStep(i, f.pos)
+					end
+				end
+			end
+		end
+	end
+
+	-- body dips while feet are lifted
+	local lift = 0
+	if not airborne then
+		for i = 1, #legs do
+			local t = feet[i].t
+			if t >= 0 then
+				lift += math.sin(math.pi * math.min(t, 1))
+			end
+		end
+		lift /= math.max(#legs, 1)
+	end
+	self.bob = damp(self.bob, -(tuning.BobAmount or 0.05) * body.legLength * lift * 2, 12, dt)
+
+	-- IK and leg parts
+	local flatRot = rootCF - rootCF.Position
+	for i, leg in legs do
+		local f = feet[i]
+		local pole
+		if leg.knee == "back" then
+			pole = -fwd + UP * 0.25
+		elseif leg.knee == "up" then
+			pole = UP + right * (leg.side * 0.6)
+		else
+			pole = fwd + UP * 0.25
+		end
+		local ankleTarget = f.pos + UP * leg.ankle
+		local knee, ankle = solveIK(f.hip, ankleTarget, leg.upper, leg.lower, pole)
+		local footGround = ankle - UP * leg.ankle
+		local base = body.legStart + (i - 1) * 5
+		out[base] = segment(f.hip, knee)
+		out[base + 1] = segment(knee, ankle)
+		out[base + 2] = CFrame.new(knee)
+		out[base + 3] = CFrame.new(ankle)
+		local footRot = flatRot * CFrame.Angles(0, -leg.side * 0.18, 0)
+		local footFwd = footRot.LookVector
+		out[base + 4] = CFrame.new(footGround + footFwd * (leg.foot * 0.28) + UP * (leg.thickness * 0.55)) * footRot
+		f.knee = knee
+		f.ankle = ankle
+	end
+
+	return out
+end
+
+return Motion
+]]></string>
+        </Properties>
+      </Item>
+      <Item class="ModuleScript" referent="10">
+        <Properties>
+          <string name="Name">TuningDefaults</string>
+          <string name="Source"><![CDATA[--[[
+	Every feel value for the walk, in one place.
+
+	These are the Roblox version of Godot's @export vars: the server copies
+	them onto ReplicatedStorage.Tuning as attributes, and the client reads
+	them every frame. Select Tuning in the Explorer while playing and edit
+	them in the Properties panel to see the walk change live.
+]]
+
+return {
+	-- legs
+	StepHeight = 0.16, -- how high a foot lifts, as a share of leg length
+	StepTrigger = 0.95, -- how far a foot lags before it steps (1 = one full stride)
+	LeadTime = 1.0, -- how far ahead a foot lands, in step durations
+	StepSpeed = 1.0, -- multiplies step speed; above 1 is snappier
+	SettleDistance = 0.22, -- a resting foot re-plants when off by this share of leg length
+
+	-- body
+	BobAmount = 0.05, -- how much the body dips while feet are in the air
+	SwayAmount = 1.0, -- side-to-side spine wave while walking
+	TurnLean = 0.35, -- how far the tail swings out on turns
+	TurnBank = 0.08, -- how much the body leans into turns
+
+	-- secondary motion (follow-through)
+	TailStiffness = 55,
+	TailDamping = 7,
+	NeckStiffness = 120,
+	NeckDamping = 11,
+
+	-- build
+	BeadSpacing = 0.55, -- body bead spacing as a share of body radius (smaller = smoother)
+	WalkSpeedScale = 1.0, -- multiplies the walk speed derived from leg length
+}
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="Configuration" referent="11">
+      <Properties>
+        <string name="Name">Tuning</string>
+        <BinaryString name="AttributesSerialize">DwAAAAsAAABCZWFkU3BhY2luZwaamZmZmZnhPwkAAABCb2JBbW91bnQGmpmZmZmZqT8IAAAATGVhZFRpbWUGAAAAAAAA8D8LAAAATmVja0RhbXBpbmcGAAAAAAAAJkANAAAATmVja1N0aWZmbmVzcwYAAAAAAABeQA4AAABTZXR0bGVEaXN0YW5jZQYpXI/C9SjMPwoAAABTdGVwSGVpZ2h0BnsUrkfhesQ/CQAAAFN0ZXBTcGVlZAYAAAAAAADwPwsAAABTdGVwVHJpZ2dlcgZmZmZmZmbuPwoAAABTd2F5QW1vdW50BgAAAAAAAPA/CwAAAFRhaWxEYW1waW5nBgAAAAAAABxADQAAAFRhaWxTdGlmZm5lc3MGAAAAAACAS0AIAAAAVHVybkJhbmsGexSuR+F6tD8IAAAAVHVybkxlYW4GZmZmZmZm1j8OAAAAV2Fsa1NwZWVkU2NhbGUGAAAAAAAA8D8=</BinaryString>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="ServerScriptService" referent="12">
+    <Properties>
+      <string name="Name">ServerScriptService</string>
+    </Properties>
+    <Item class="Script" referent="13">
+      <Properties>
+        <string name="Name">Server</string>
+        <token name="RunContext">0</token>
+        <string name="Source"><![CDATA[--[[
+	Server: gives every player an invisible creature capsule and keeps it
+	sized to their creature.
+
+	Roblox moves the capsule (a Humanoid with only a root part), which gets
+	us walking, jumping, physics, networking and the built-in keyboard,
+	gamepad and touch controls for free. Each client then draws every
+	creature on top of its capsule (see StarterPlayerScripts.Client).
+
+	A player's creature is stored as a small JSON attribute on the Player,
+	"CreatureParams" (preset plus four sliders), so every client can build the
+	same body. The server validates anything a client sends before storing it.
+]]
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local StarterPlayer = game:GetService("StarterPlayer")
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Def = require(Shared:WaitForChild("Def"))
+local Body = require(Shared:WaitForChild("Body"))
+local TuningDefaults = require(Shared:WaitForChild("TuningDefaults"))
+
+-- Tuning: make sure every value exists as an attribute so it shows up in
+-- the Properties panel, even if the project file left some out.
+local tuningConfig = ReplicatedStorage:FindFirstChild("Tuning")
+if not tuningConfig then
+	tuningConfig = Instance.new("Configuration")
+	tuningConfig.Name = "Tuning"
+	tuningConfig.Parent = ReplicatedStorage
+end
+for key, value in TuningDefaults do
+	if type(tuningConfig:GetAttribute(key)) ~= "number" then
+		tuningConfig:SetAttribute(key, value)
+	end
+end
+
+local function readTuning()
+	local t = {}
+	for key, value in TuningDefaults do
+		local a = tuningConfig:GetAttribute(key)
+		t[key] = if type(a) == "number" then a else value
+	end
+	return t
+end
+
+local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+if not remotes then
+	remotes = Instance.new("Folder")
+	remotes.Name = "Remotes"
+	remotes.Parent = ReplicatedStorage
+end
+local setCreature = remotes:FindFirstChild("SetCreature")
+if not setCreature then
+	setCreature = Instance.new("RemoteEvent")
+	setCreature.Name = "SetCreature"
+	setCreature.Parent = remotes
+end
+
+-- The character every player spawns as: a root part, an invisible head (so
+-- Roblox's camera and character code have what they expect) and a Humanoid.
+local function buildCharacterTemplate()
+	local old = StarterPlayer:FindFirstChild("StarterCharacter")
+	if old then
+		old:Destroy()
+	end
+	local model = Instance.new("Model")
+	model.Name = "StarterCharacter"
+
+	local root = Instance.new("Part")
+	root.Name = "HumanoidRootPart"
+	root.Size = Vector3.new(2, 1, 2)
+	root.Transparency = 1
+	root.CanCollide = true
+	root.CFrame = CFrame.new(0, 0, 0)
+	root.Parent = model
+
+	local head = Instance.new("Part")
+	head.Name = "Head"
+	head.Size = Vector3.new(1, 1, 1)
+	head.Transparency = 1
+	head.CanCollide = false
+	head.CanQuery = false
+	head.CanTouch = false
+	head.Massless = true
+	head.CFrame = CFrame.new(0, 1, 0)
+	head.Parent = model
+
+	local weld = Instance.new("WeldConstraint")
+	weld.Part0 = root
+	weld.Part1 = head
+	weld.Parent = root
+
+	local humanoid = Instance.new("Humanoid")
+	humanoid.RigType = Enum.HumanoidRigType.R15
+	humanoid.HipHeight = 2
+	humanoid.RequiresNeck = false
+	humanoid.BreakJointsOnDeath = false
+	humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+	humanoid.Parent = model
+
+	model.PrimaryPart = root
+	model.Parent = StarterPlayer
+end
+
+local function paramsOf(player)
+	local raw = player:GetAttribute("CreatureParams")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if ok then
+			return Def.sanitize(decoded)
+		end
+	end
+	return Def.defaultParams()
+end
+
+-- Size the capsule to the creature: the root rides at the body's height,
+-- and walk speed comes from leg length.
+local function fitCharacter(player, character)
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if not humanoid or not root then
+		return
+	end
+	local body = Body.build(Def.build(paramsOf(player)), readTuning())
+	local w = math.clamp(body.width, 1, 3)
+	root.Size = Vector3.new(w, 1, w)
+	humanoid.HipHeight = math.max(body.centerY - root.Size.Y / 2, 0.4)
+	humanoid.WalkSpeed = body.walkSpeed
+end
+
+local function spawnPoint()
+	local a = math.random() * math.pi * 2
+	local r = 6 + math.random() * 10
+	return CFrame.new(math.cos(a) * r, 8, math.sin(a) * r)
+end
+
+local lastChange = {}
+
+setCreature.OnServerEvent:Connect(function(player, params)
+	local now = os.clock()
+	if lastChange[player] and now - lastChange[player] < 0.05 then
+		return
+	end
+	lastChange[player] = now
+	local clean = Def.sanitize(params)
+	player:SetAttribute("CreatureParams", HttpService:JSONEncode(clean))
+	if player.Character then
+		fitCharacter(player, player.Character)
+	end
+end)
+
+local joined = 0
+local function onPlayerAdded(player)
+	-- give each new player the next preset, so a group starts out varied
+	joined += 1
+	local preset = Def.PRESET_ORDER[((joined - 1) % #Def.PRESET_ORDER) + 1]
+	if player:GetAttribute("CreatureParams") == nil then
+		player:SetAttribute("CreatureParams", HttpService:JSONEncode(Def.defaultParams(preset)))
+	end
+
+	player.CharacterAdded:Connect(function(character)
+		fitCharacter(player, character)
+		local humanoid = character:FindFirstChildOfClass("Humanoid")
+		if humanoid then
+			humanoid.Died:Connect(function()
+				task.wait(2)
+				if player.Parent then
+					player:LoadCharacter()
+				end
+			end)
+		end
+		task.defer(function()
+			if character.Parent then
+				character:PivotTo(spawnPoint())
+			end
+		end)
+	end)
+	player:LoadCharacter()
+end
+
+Players.PlayerRemoving:Connect(function(player)
+	lastChange[player] = nil
+end)
+
+-- A few rocks to walk past and climb, so steps and foot planting read.
+local function buildTestProps()
+	if Workspace:FindFirstChild("TestProps") then
+		return
+	end
+	local folder = Instance.new("Folder")
+	folder.Name = "TestProps"
+	local rng = Random.new(7)
+	local placed = 0
+	local guard = 0
+	while placed < 70 and guard < 400 do
+		guard += 1
+		local x, z = rng:NextNumber(-140, 140), rng:NextNumber(-140, 140)
+		if math.sqrt(x * x + z * z) > 22 then
+			placed += 1
+			local rock = Instance.new("Part")
+			rock.Name = "Rock"
+			rock.Anchored = true
+			rock.Material = Enum.Material.Slate
+			local s = rng:NextNumber(1.2, 5)
+			rock.Size = Vector3.new(s * rng:NextNumber(0.8, 1.4), s * rng:NextNumber(0.35, 0.8), s * rng:NextNumber(0.8, 1.4))
+			rock.CFrame = CFrame.new(x, rock.Size.Y * 0.3, z)
+				* CFrame.Angles(rng:NextNumber(-0.25, 0.25), rng:NextNumber(0, math.pi * 2), rng:NextNumber(-0.25, 0.25))
+			local shade = rng:NextNumber(0.55, 0.72)
+			rock.Color = Color3.new(shade, shade * 0.97, shade * 0.9)
+			rock.TopSurface = Enum.SurfaceType.Smooth
+			rock.BottomSurface = Enum.SurfaceType.Smooth
+			rock.Parent = folder
+		end
+	end
+	-- a low ramp and some steps to test uneven ground
+	local ramp = Instance.new("WedgePart")
+	ramp.Name = "Ramp"
+	ramp.Anchored = true
+	ramp.Size = Vector3.new(12, 3, 16)
+	ramp.CFrame = CFrame.new(0, 1.5, -34)
+	ramp.Material = Enum.Material.Sandstone
+	ramp.Color = Color3.fromRGB(214, 196, 158)
+	ramp.Parent = folder
+	for i = 1, 4 do
+		local step = Instance.new("Part")
+		step.Name = "Step"
+		step.Anchored = true
+		step.Size = Vector3.new(12, 0.6 * i, 3)
+		step.CFrame = CFrame.new(18, 0.3 * i, -26 - i * 3)
+		step.Material = Enum.Material.Sandstone
+		step.Color = Color3.fromRGB(205, 186, 148)
+		step.TopSurface = Enum.SurfaceType.Smooth
+		step.Parent = folder
+	end
+	folder.Parent = Workspace
+end
+
+buildCharacterTemplate()
+buildTestProps()
+Players.CharacterAutoLoads = false
+Players.PlayerAdded:Connect(onPlayerAdded)
+for _, player in Players:GetPlayers() do
+	task.spawn(onPlayerAdded, player)
+end
+]]></string>
+      </Properties>
+    </Item>
+  </Item>
+  <Item class="StarterPlayer" referent="14">
+    <Properties>
+      <string name="Name">StarterPlayer</string>
+      <float name="CameraMaxZoomDistance">90</float>
+      <float name="CameraMinZoomDistance">4</float>
+      <bool name="LoadCharacterAppearance">false</bool>
+    </Properties>
+    <Item class="StarterCharacterScripts" referent="15">
+      <Properties>
+        <string name="Name">StarterCharacterScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="16">
+        <Properties>
+          <string name="Name">Animate</string>
+          <string name="Source"><![CDATA[-- Intentionally empty. Roblox adds its own "Animate" script to characters,
+-- which expects a humanoid body. Having one with this name here stops that;
+-- the creature is animated by StarterPlayerScripts.Client instead.
+]]></string>
+        </Properties>
+      </Item>
+    </Item>
+    <Item class="StarterPlayerScripts" referent="17">
+      <Properties>
+        <string name="Name">StarterPlayerScripts</string>
+      </Properties>
+      <Item class="LocalScript" referent="18">
+        <Properties>
+          <string name="Name">Client</string>
+          <string name="Source"><![CDATA[--[[
+	Client entry point. Draws every player's creature and mounts the
+	creature lab panel. Movement, jumping and the touch stick come from
+	Roblox's built-in character controls.
+]]
+
+local Creatures = require(script:WaitForChild("Creatures"))
+local DebugPanel = require(script:WaitForChild("DebugPanel"))
+
+Creatures.start()
+DebugPanel.mount(Creatures)
+]]></string>
+        </Properties>
+        <Item class="ModuleScript" referent="19">
+          <Properties>
+            <string name="Name">Creatures</string>
+            <string name="Source"><![CDATA[--[[
+	Creatures: keeps one Rig per player and drives them all every frame.
+
+	Other players' creatures come from their "CreatureParams" attribute. The
+	local player's creature can change instantly from the debug panel; the
+	change is sent to the server, which validates it and refits the capsule.
+]]
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Def = require(Shared:WaitForChild("Def"))
+
+local Rig = require(script.Parent:WaitForChild("Rig"))
+local Ground = require(script.Parent:WaitForChild("Ground"))
+local Tuning = require(script.Parent:WaitForChild("Tuning"))
+
+local localPlayer = Players.LocalPlayer
+local setCreature = ReplicatedStorage:WaitForChild("Remotes"):WaitForChild("SetCreature")
+
+local Creatures = {
+	changed = Instance.new("BindableEvent"), -- fires when the local creature is rebuilt
+}
+
+local rigs = {} -- [Player] = Rig
+local built = {} -- [Player] = params JSON the rig was built from
+local localParams = nil
+local container = Instance.new("Folder")
+container.Name = "CreatureVisuals"
+container.Parent = Workspace
+
+local function refreshIgnore()
+	local list = { container }
+	for _, player in Players:GetPlayers() do
+		if player.Character then
+			table.insert(list, player.Character)
+		end
+	end
+	Ground.setIgnore(list)
+end
+
+local function paramsFor(player)
+	if player == localPlayer and localParams then
+		return localParams
+	end
+	local raw = player:GetAttribute("CreatureParams")
+	if type(raw) == "string" then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if ok then
+			return Def.sanitize(decoded)
+		end
+	end
+	return Def.defaultParams()
+end
+
+-- Mirror what the server does, so the local capsule fits at once.
+local function fitLocal(rig)
+	local character = localPlayer.Character
+	if not character then
+		return
+	end
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if humanoid and root then
+		humanoid.HipHeight = math.max(rig.body.centerY - root.Size.Y / 2, 0.4)
+		humanoid.WalkSpeed = rig.body.walkSpeed
+	end
+end
+
+local function rebuild(player, force)
+	local params = paramsFor(player)
+	local key = HttpService:JSONEncode(params)
+	if not force and rigs[player] and built[player] == key then
+		return
+	end
+	if rigs[player] then
+		rigs[player]:destroy()
+		rigs[player] = nil
+	end
+	built[player] = nil
+	if not player.Character then
+		return
+	end
+	rigs[player] = Rig.new(player.Name, params, container, Tuning.values)
+	built[player] = key
+	refreshIgnore()
+	if player == localPlayer then
+		fitLocal(rigs[player])
+		Creatures.changed:Fire(rigs[player])
+	end
+end
+
+local function watch(player)
+	player.CharacterAdded:Connect(function()
+		task.defer(rebuild, player, true)
+	end)
+	player.CharacterRemoving:Connect(function()
+		if rigs[player] then
+			rigs[player]:destroy()
+			rigs[player] = nil
+			built[player] = nil
+		end
+		task.defer(refreshIgnore)
+	end)
+	player:GetAttributeChangedSignal("CreatureParams"):Connect(function()
+		rebuild(player, false)
+	end)
+	if player.Character then
+		rebuild(player, true)
+	end
+end
+
+function Creatures.localRig()
+	return rigs[localPlayer]
+end
+
+function Creatures.localParams()
+	return paramsFor(localPlayer)
+end
+
+-- Change the local creature now, and tell the server (throttled).
+local pendingSend = nil
+local lastSend = 0
+function Creatures.setLocal(params)
+	localParams = Def.sanitize(params)
+	rebuild(localPlayer, false)
+	pendingSend = localParams
+	if os.clock() - lastSend > 0.2 then
+		lastSend = os.clock()
+		setCreature:FireServer(pendingSend)
+		pendingSend = nil
+	end
+end
+
+function Creatures.start()
+	for _, player in Players:GetPlayers() do
+		watch(player)
+	end
+	Players.PlayerAdded:Connect(watch)
+	Players.PlayerRemoving:Connect(function(player)
+		if rigs[player] then
+			rigs[player]:destroy()
+		end
+		rigs[player] = nil
+		built[player] = nil
+	end)
+	Tuning.rebuild.Event:Connect(function()
+		for _, player in Players:GetPlayers() do
+			rebuild(player, true)
+		end
+	end)
+
+	-- after the camera moves, so the creature sits exactly on its capsule
+	RunService:BindToRenderStep("VELDCreatures", Enum.RenderPriority.Camera.Value + 1, function(dt)
+		if pendingSend and os.clock() - lastSend > 0.2 then
+			lastSend = os.clock()
+			setCreature:FireServer(pendingSend)
+			pendingSend = nil
+		end
+		for player, rig in rigs do
+			local character = player.Character
+			if character and character.Parent then
+				rig:update(dt, character, Ground.at, Tuning.values)
+			end
+		end
+	end)
+end
+
+return Creatures
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="20">
+          <Properties>
+            <string name="Name">DebugPanel</string>
+            <string name="Source"><![CDATA[--[[
+	DebugPanel: the creature lab. Pick a preset body, then drag the sliders
+	and watch the walk adapt live. Works with mouse and touch; on narrow
+	screens it starts folded into a small "Lab" button.
+]]
+
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Def = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Def"))
+
+local DebugPanel = {}
+
+local C = {
+	card = Color3.fromRGB(246, 242, 232),
+	ink = Color3.fromRGB(40, 39, 33),
+	muted = Color3.fromRGB(118, 113, 99),
+	line = Color3.fromRGB(214, 207, 190),
+	accent = Color3.fromRGB(96, 122, 70),
+	accentInk = Color3.fromRGB(246, 242, 232),
+	track = Color3.fromRGB(222, 215, 198),
+}
+local FONT = Enum.Font.GothamMedium
+local FONT_BOLD = Enum.Font.GothamBold
+
+local function corner(parent, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = parent
+	return c
+end
+
+local function label(parent, text, size, font, color, align)
+	local t = Instance.new("TextLabel")
+	t.BackgroundTransparency = 1
+	t.Font = font or FONT
+	t.TextSize = size
+	t.TextColor3 = color or C.ink
+	t.TextXAlignment = align or Enum.TextXAlignment.Left
+	t.Text = text
+	t.Size = UDim2.new(1, 0, 0, size + 4)
+	t.TextWrapped = true
+	t.Parent = parent
+	return t
+end
+
+local function button(parent, text)
+	local b = Instance.new("TextButton")
+	b.AutoButtonColor = false
+	b.Font = FONT_BOLD
+	b.TextSize = 13
+	b.Text = text
+	b.BackgroundColor3 = C.card
+	b.TextColor3 = C.ink
+	b.Size = UDim2.new(0, 80, 0, 32)
+	corner(b, 16)
+	local s = Instance.new("UIStroke")
+	s.Color = C.line
+	s.Thickness = 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = b
+	b.Parent = parent
+	return b
+end
+
+-- A horizontal slider. onChange(value, final) fires while dragging and once
+-- more with final = true on release.
+local function slider(parent, order, name, min, max, step, format, onChange)
+	local row = Instance.new("Frame")
+	row.BackgroundTransparency = 1
+	row.Size = UDim2.new(1, 0, 0, 48)
+	row.LayoutOrder = order
+	row.Parent = parent
+
+	local title = label(row, name, 13, FONT, C.ink)
+	title.Size = UDim2.new(0.6, 0, 0, 18)
+	local readout = label(row, "", 13, FONT_BOLD, C.accent, Enum.TextXAlignment.Right)
+	readout.Size = UDim2.new(0.4, 0, 0, 18)
+	readout.Position = UDim2.new(0.6, 0, 0, 0)
+
+	-- the hit area is tall so it is easy to grab with a thumb
+	local hit = Instance.new("TextButton")
+	hit.Text = ""
+	hit.AutoButtonColor = false
+	hit.BackgroundTransparency = 1
+	hit.Size = UDim2.new(1, 0, 0, 28)
+	hit.Position = UDim2.new(0, 0, 0, 20)
+	hit.Parent = row
+
+	local bar = Instance.new("Frame")
+	bar.BackgroundColor3 = C.track
+	bar.BorderSizePixel = 0
+	bar.AnchorPoint = Vector2.new(0, 0.5)
+	bar.Position = UDim2.new(0, 0, 0.5, 0)
+	bar.Size = UDim2.new(1, 0, 0, 6)
+	corner(bar, 3)
+	bar.Parent = hit
+
+	local fill = Instance.new("Frame")
+	fill.BackgroundColor3 = C.accent
+	fill.BorderSizePixel = 0
+	fill.Size = UDim2.new(0, 0, 1, 0)
+	corner(fill, 3)
+	fill.Parent = bar
+
+	local knob = Instance.new("Frame")
+	knob.BackgroundColor3 = C.card
+	knob.AnchorPoint = Vector2.new(0.5, 0.5)
+	knob.Size = UDim2.new(0, 20, 0, 20)
+	knob.Position = UDim2.new(0, 0, 0.5, 0)
+	corner(knob, 10)
+	local ks = Instance.new("UIStroke")
+	ks.Color = C.accent
+	ks.Thickness = 3
+	ks.Parent = knob
+	knob.Parent = bar
+
+	local value = min
+	local function show(v)
+		value = v
+		local f = (v - min) / (max - min)
+		fill.Size = UDim2.new(f, 0, 1, 0)
+		knob.Position = UDim2.new(f, 0, 0.5, 0)
+		readout.Text = format(v)
+	end
+
+	local dragging = false
+	local function fromX(x)
+		local f = math.clamp((x - bar.AbsolutePosition.X) / math.max(bar.AbsoluteSize.X, 1), 0, 1)
+		local v = min + f * (max - min)
+		if step then
+			v = min + math.floor((v - min) / step + 0.5) * step
+		end
+		if v ~= value then
+			show(v)
+			onChange(v, false)
+		end
+	end
+
+	hit.InputBegan:Connect(function(input)
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+			dragging = true
+			fromX(input.Position.X)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging then
+			return
+		end
+		local t = input.UserInputType
+		if t == Enum.UserInputType.MouseMovement or t == Enum.UserInputType.Touch then
+			fromX(input.Position.X)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		local t = input.UserInputType
+		if dragging and (t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch) then
+			dragging = false
+			onChange(value, true)
+		end
+	end)
+
+	return { set = show }
+end
+
+function DebugPanel.mount(Creatures)
+	local player = Players.LocalPlayer
+	local gui = Instance.new("ScreenGui")
+	gui.Name = "CreatureLab"
+	gui.ResetOnSpawn = false
+	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+	local scale = Instance.new("UIScale")
+	scale.Parent = gui
+
+	local card = Instance.new("Frame")
+	card.Name = "Card"
+	card.AnchorPoint = Vector2.new(1, 0)
+	card.Position = UDim2.new(1, -12, 0, 12)
+	card.Size = UDim2.new(0, 280, 0, 0)
+	card.AutomaticSize = Enum.AutomaticSize.Y
+	card.BackgroundColor3 = C.card
+	card.BackgroundTransparency = 0.04
+	corner(card, 14)
+	local stroke = Instance.new("UIStroke")
+	stroke.Color = C.line
+	stroke.Parent = card
+	local pad = Instance.new("UIPadding")
+	pad.PaddingTop = UDim.new(0, 12)
+	pad.PaddingBottom = UDim.new(0, 14)
+	pad.PaddingLeft = UDim.new(0, 14)
+	pad.PaddingRight = UDim.new(0, 14)
+	pad.Parent = card
+	local list = Instance.new("UIListLayout")
+	list.SortOrder = Enum.SortOrder.LayoutOrder
+	list.Padding = UDim.new(0, 8)
+	list.Parent = card
+	card.Parent = gui
+
+	-- header row
+	local header = Instance.new("Frame")
+	header.BackgroundTransparency = 1
+	header.Size = UDim2.new(1, 0, 0, 30)
+	header.LayoutOrder = 1
+	header.Parent = card
+	local eyebrow = label(header, "VELD · CREATURE LAB", 11, FONT_BOLD, C.muted)
+	eyebrow.Size = UDim2.new(1, -40, 0, 14)
+	local title = label(header, "", 18, FONT_BOLD, C.ink)
+	title.Position = UDim2.new(0, 0, 0, 13)
+	title.Size = UDim2.new(1, -40, 0, 20)
+	local fold = button(header, "–")
+	fold.Size = UDim2.new(0, 32, 0, 32)
+	fold.AnchorPoint = Vector2.new(1, 0)
+	fold.Position = UDim2.new(1, 0, 0, 0)
+
+	-- presets
+	local presetRow = Instance.new("Frame")
+	presetRow.BackgroundTransparency = 1
+	presetRow.Size = UDim2.new(1, 0, 0, 32)
+	presetRow.LayoutOrder = 2
+	presetRow.Parent = card
+	local rowList = Instance.new("UIListLayout")
+	rowList.FillDirection = Enum.FillDirection.Horizontal
+	rowList.Padding = UDim.new(0, 6)
+	rowList.Parent = presetRow
+	local presetButtons = {}
+	for _, name in Def.PRESET_ORDER do
+		local b = button(presetRow, Def.PRESETS[name].label)
+		b.Size = UDim2.new(1 / 3, -4, 0, 32)
+		presetButtons[name] = b
+	end
+
+	local body = Instance.new("Frame")
+	body.BackgroundTransparency = 1
+	body.Size = UDim2.new(1, 0, 0, 0)
+	body.AutomaticSize = Enum.AutomaticSize.Y
+	body.LayoutOrder = 3
+	body.Parent = card
+	local bodyList = Instance.new("UIListLayout")
+	bodyList.SortOrder = Enum.SortOrder.LayoutOrder
+	bodyList.Padding = UDim.new(0, 4)
+	bodyList.Parent = body
+
+	local params = Creatures.localParams()
+	-- the local creature changes at once; the server hears about it at most
+	-- five times a second (Creatures throttles), and always gets the last value
+	local function push(_final)
+		Creatures.setLocal(params)
+	end
+
+	local L = Def.LIMITS
+	local times = function(v)
+		return string.format("× %.2f", v)
+	end
+	local sliders = {}
+	sliders.legPairs = slider(body, 1, "Leg pairs", L.legPairs[1], L.legPairs[2], 1, function(v)
+		return string.format("%d  (%d legs)", v, v * 2)
+	end, function(v, final)
+		params.legPairs = v
+		push(final)
+	end)
+	sliders.legLength = slider(body, 2, "Leg length", L.legLength[1], L.legLength[2], 0.01, times, function(v, final)
+		params.legLength = v
+		push(final)
+	end)
+	sliders.spineLength = slider(body, 3, "Spine length", L.spineLength[1], L.spineLength[2], 0.01, times, function(v, final)
+		params.spineLength = v
+		push(final)
+	end)
+	sliders.thickness = slider(body, 4, "Body thickness", L.thickness[1], L.thickness[2], 0.01, times, function(v, final)
+		params.thickness = v
+		push(final)
+	end)
+
+	local readout = label(body, "", 13, FONT, C.ink)
+	readout.LayoutOrder = 5
+	readout.Size = UDim2.new(1, 0, 0, 36)
+	local hint = label(body, "", 11, FONT, C.muted)
+	hint.LayoutOrder = 6
+	hint.Size = UDim2.new(1, 0, 0, 30)
+	hint.Text = if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+		then "Stick to walk, button to jump, drag to look."
+		else "WASD to walk, Space to jump, right-drag to look. Feel values: ReplicatedStorage › Tuning."
+
+	local function syncAll()
+		params = Creatures.localParams()
+		for key, s in sliders do
+			s.set(params[key])
+		end
+		for name, b in presetButtons do
+			local on = name == params.preset
+			b.BackgroundColor3 = if on then C.accent else C.card
+			b.TextColor3 = if on then C.accentInk else C.ink
+		end
+		title.Text = Def.PRESETS[params.preset].label
+	end
+
+	local function showStats(rig)
+		if not rig then
+			return
+		end
+		local b = rig.body
+		readout.Text = string.format(
+			"%s · step %.2f s · %.1f studs/s\n%d legs · %d parts",
+			Def.gaitName(#b.legs // 2),
+			b.stepDur,
+			b.walkSpeed,
+			#b.legs,
+			#b.parts
+		)
+	end
+
+	for name, b in presetButtons do
+		b.Activated:Connect(function()
+			params = Def.defaultParams(name)
+			push(true)
+			syncAll()
+		end)
+	end
+
+	local folded = false
+	local function setFolded(v)
+		folded = v
+		presetRow.Visible = not v
+		body.Visible = not v
+		fold.Text = if v then "+" else "–"
+	end
+	fold.Activated:Connect(function()
+		setFolded(not folded)
+	end)
+
+	Creatures.changed.Event:Connect(function(rig)
+		showStats(rig)
+	end)
+
+	local function fit()
+		local camera = Workspace.CurrentCamera
+		local w = if camera then camera.ViewportSize.X else 1024
+		scale.Scale = if w < 700 then 0.82 else 1
+	end
+	fit()
+	if Workspace.CurrentCamera then
+		Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+	end
+
+	syncAll()
+	showStats(Creatures.localRig())
+	local camera = Workspace.CurrentCamera
+	setFolded(camera ~= nil and camera.ViewportSize.X < 700)
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+return DebugPanel
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="21">
+          <Properties>
+            <string name="Name">Ground</string>
+            <string name="Source"><![CDATA[-- Where the ground is under a point, ignoring creatures and characters.
+
+local Workspace = game:GetService("Workspace")
+
+local Ground = {}
+
+local params = RaycastParams.new()
+params.FilterType = Enum.RaycastFilterType.Exclude
+params.IgnoreWater = false
+
+function Ground.setIgnore(list)
+	params.FilterDescendantsInstances = list
+end
+
+-- Height of the ground at (x, z), searching down from fromY. nil if none.
+function Ground.at(x: number, z: number, fromY: number): number?
+	local origin = Vector3.new(x, fromY + 1, z)
+	local hit = Workspace:Raycast(origin, Vector3.new(0, -80, 0), params)
+	return if hit then hit.Position.Y else nil
+end
+
+return Ground
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="22">
+          <Properties>
+            <string name="Name">Rig</string>
+            <string name="Source"><![CDATA[--[[
+	Rig: one creature's parts in the world, driven by shared/Motion.
+
+	Every part is anchored and non-colliding; the player's invisible capsule
+	does the physics. Each frame the rig reads the capsule, works out the
+	ground point and heading under it, asks Motion for a pose and moves all
+	parts in one BulkMoveTo call.
+]]
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Def = require(Shared:WaitForChild("Def"))
+local Body = require(Shared:WaitForChild("Body"))
+local Motion = require(Shared:WaitForChild("Motion"))
+
+local Rig = {}
+Rig.__index = Rig
+
+local function makePart(spec)
+	local p = Instance.new("Part")
+	p.Anchored = true
+	p.CanCollide = false
+	p.CanQuery = false
+	p.CanTouch = false
+	p.CastShadow = true
+	p.Material = Enum.Material.SmoothPlastic
+	p.TopSurface = Enum.SurfaceType.Smooth
+	p.BottomSurface = Enum.SurfaceType.Smooth
+	p.Color = Color3.fromHex(spec.color)
+	if spec.shape == "ball" then
+		p.Shape = Enum.PartType.Ball
+		p.Size = Vector3.new(spec.size.X, spec.size.X, spec.size.X)
+	elseif spec.shape == "cyl" then
+		p.Shape = Enum.PartType.Cylinder -- Roblox cylinders run along X
+		p.Size = spec.size
+	else
+		p.Size = spec.size
+		local mesh = Instance.new("SpecialMesh")
+		mesh.MeshType = Enum.MeshType.Sphere -- stretches to the part's size
+		mesh.Parent = p
+	end
+	return p
+end
+
+function Rig.new(name: string, params, container: Instance, tuning)
+	local self = setmetatable({}, Rig)
+	self.params = Def.sanitize(params)
+	self.def = Def.build(self.params)
+	self.body = Body.build(self.def, tuning)
+	self.motion = Motion.new(self.body)
+	self.model = Instance.new("Model")
+	self.model.Name = name
+	self.parts = table.create(#self.body.parts)
+	for i, spec in self.body.parts do
+		local p = makePart(spec)
+		p.Name = if i < self.body.eyeStart then "Body" elseif i < self.body.legStart then "Eye" else "Leg"
+		p.Parent = self.model
+		self.parts[i] = p
+	end
+	self.model.Parent = container
+	return self
+end
+
+-- The ground point under the capsule, facing its heading.
+function Rig.rootOf(character: Model): CFrame?
+	local root = character:FindFirstChild("HumanoidRootPart")
+	local humanoid = character:FindFirstChildOfClass("Humanoid")
+	if not root or not humanoid then
+		return nil
+	end
+	local cf = root.CFrame
+	local floorY = cf.Position.Y - humanoid.HipHeight - root.Size.Y / 2
+	local look = cf.LookVector
+	local yaw = math.atan2(-look.X, -look.Z)
+	return CFrame.new(cf.Position.X, floorY, cf.Position.Z) * CFrame.Angles(0, yaw, 0)
+end
+
+function Rig:update(dt: number, character: Model, groundAt, tuning)
+	local rootCF = Rig.rootOf(character)
+	if not rootCF then
+		return
+	end
+	local out = self.motion:update(dt, rootCF, groundAt, tuning)
+	Workspace:BulkMoveTo(self.parts, out, Enum.BulkMoveMode.FireCFrameChanged)
+end
+
+function Rig:destroy()
+	self.model:Destroy()
+end
+
+return Rig
+]]></string>
+          </Properties>
+        </Item>
+        <Item class="ModuleScript" referent="23">
+          <Properties>
+            <string name="Name">Tuning</string>
+            <string name="Source"><![CDATA[-- Live copy of ReplicatedStorage.Tuning's attributes. Edit them in the
+-- Properties panel while playing and the walk picks them up next frame.
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Defaults = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("TuningDefaults"))
+
+local Tuning = {
+	values = table.clone(Defaults),
+	-- fires with the attribute name when a value that needs a rebuild changes
+	rebuild = Instance.new("BindableEvent"),
+}
+
+local REBUILD = { BeadSpacing = true, WalkSpeedScale = true }
+
+local config = ReplicatedStorage:WaitForChild("Tuning", 15)
+
+local function pull()
+	if not config then
+		return
+	end
+	for key, value in Defaults do
+		local a = config:GetAttribute(key)
+		Tuning.values[key] = if type(a) == "number" then a else value
+	end
+end
+
+pull()
+if config then
+	config.AttributeChanged:Connect(function(name)
+		pull()
+		if REBUILD[name] then
+			Tuning.rebuild:Fire(name)
+		end
+	end)
+end
+
+return Tuning
+]]></string>
+          </Properties>
+        </Item>
+      </Item>
+    </Item>
+  </Item>
+  <Item class="Workspace" referent="24">
+    <Properties>
+      <string name="Name">Workspace</string>
+      <bool name="NeedsPivotMigration">false</bool>
+    </Properties>
+    <Item class="Part" referent="25">
+      <Properties>
+        <string name="Name">Ground</string>
+        <bool name="Anchored">true</bool>
+        <token name="BottomSurface">0</token>
+        <CoordinateFrame name="CFrame">
+          <X>0</X>
+          <Y>-1</Y>
+          <Z>0</Z>
+          <R00>1</R00>
+          <R01>0</R01>
+          <R02>0</R02>
+          <R10>0</R10>
+          <R11>1</R11>
+          <R12>0</R12>
+          <R20>0</R20>
+          <R21>0</R21>
+          <R22>1</R22>
+        </CoordinateFrame>
+        <Color3uint8 name="Color3uint8">10729589</Color3uint8>
+        <bool name="Locked">true</bool>
+        <token name="Material">1280</token>
+        <Vector3 name="size">
+          <X>1024</X>
+          <Y>2</Y>
+          <Z>1024</Z>
+        </Vector3>
+        <token name="TopSurface">0</token>
+      </Properties>
+    </Item>
+  </Item>
+</roblox>
