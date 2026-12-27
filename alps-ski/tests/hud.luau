@@ -30,7 +30,7 @@ return function(check)
 		pickRun = function(id)
 			table.insert(picked, id)
 		end,
-		rideUp = function()
+		rideLift = function()
 			rides += 1
 		end,
 		restart = function()
@@ -77,6 +77,10 @@ return function(check)
 	end
 	check(
 		"the HUD shows what it is told",
-		texts["96"] and texts["2,489 m"] and texts["0:23.48"] and texts["Your best is 1:00.00"]
+		texts["96"]
+			and texts["2,489 m"]
+			and texts["0:23.48"]
+			and texts["Your best is 1:00.00"]
+			and texts["Ride up"]
 	)
 end

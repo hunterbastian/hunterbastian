@@ -12,6 +12,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
+local LiftPath = require(Shared.LiftPath)
 local Mountain = require(Shared.Mountain)
 local RunTracker = require(Shared.RunTracker)
 local SkiPhysics = require(Shared.SkiPhysics)
@@ -28,47 +29,46 @@ local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local toggleSkis = remotes:WaitForChild("ToggleSkis") :: RemoteEvent
 local runResult = remotes:WaitForChild("RunResult") :: RemoteEvent
+local inCabin = remotes:WaitForChild("InCabin") :: RemoteEvent
 
 local tracker = RunTracker.new()
 local lastRun = "red"
 local finished = false
-local boarding = false
+local cabin = 0
 
 local function restart(runId: string)
 	lastRun = runId
 	finished = false
-	boarding = false
 	Hud.hideResult()
 	RunTracker.cancel(tracker)
 	SkiController.goToStart(runId)
 	ChaseCamera.snap(Vector3.zAxis)
 end
 
--- From the kiosk, the button or the G key: wait for the next cabin, then get in.
-local function rideUp()
+-- From a station prompt, the button or the G key.
+local function rideLift()
 	local root = SkiController.root()
-	if boarding or SkiController.mode == "ride" or not root or root.Position.Z < Config.FinishZ then
+	if not root or SkiController.mode == "ride" or SkiController.mode == "none" then
 		return
 	end
-	boarding = true
-	local cabin, wait = Gondola.nextCabin(Workspace:GetServerTimeNow())
-	Hud.toast("Next cabin is arriving")
-	task.wait(wait + 0.15)
-	if boarding then
-		boarding = false
-		finished = false
-		Hud.hideResult()
-		RunTracker.cancel(tracker)
-		SkiController.board(cabin)
-		Hud.toast(
-			if UserInputService.KeyboardEnabled then "Press R to skip the ride" else "Restart skips the ride"
-		)
+	local z = root.Position.Z
+	if z > Config.StartZ and z < Config.FinishZ then
+		Hud.toast("Ski to the village for a lift")
+		return
 	end
+	finished = false
+	Hud.hideResult()
+	Hud.hideHints()
+	RunTracker.cancel(tracker)
+	local station: LiftPath.Station = if z >= Config.FinishZ then "valley" else "summit"
+	local wait = SkiController.board(station)
+	ChaseCamera.startRide(LiftPath.platform(station).LookVector)
+	Hud.toast(string.format("Next cabin in %d s", math.ceil(wait)))
 end
 
 Hud.create(player:WaitForChild("PlayerGui"), {
 	pickRun = restart,
-	rideUp = rideUp,
+	rideLift = rideLift,
 	restart = function()
 		restart(lastRun)
 	end,
@@ -88,7 +88,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
 			toggleSkis:FireServer()
 		end
 	elseif key == Enum.KeyCode.G then
-		rideUp()
+		rideLift()
 	elseif key == Enum.KeyCode.One then
 		restart("blue")
 	elseif key == Enum.KeyCode.Two then
@@ -100,7 +100,7 @@ end)
 
 ProximityPromptService.PromptTriggered:Connect(function(prompt, who)
 	if who == player and prompt.Name == "Board" then
-		rideUp()
+		rideLift()
 	end
 end)
 
@@ -184,8 +184,25 @@ local function track(position: Vector3)
 	end
 end
 
+-- Tell the server, and through it everyone else, which cabin we are in.
+local function reportCabin()
+	local now = SkiController.cabin()
+	if now == cabin then
+		return
+	end
+	cabin = now
+	inCabin:FireServer(cabin)
+	if cabin > 0 then
+		Hud.toast(
+			if UserInputService.KeyboardEnabled then "A D looks round · R skips" else "Stick looks round"
+		)
+	end
+end
+
 RunService.PostSimulation:Connect(function(dt)
 	announce(SkiController.step(dt))
+	reportCabin()
+	ProximityPromptService.Enabled = SkiController.mode ~= "ride"
 	local root = SkiController.root()
 	if not root or not root.Parent then
 		return
@@ -200,7 +217,7 @@ RunService.PostSimulation:Connect(function(dt)
 	Effects.sound(speed, state.skid, skiing and state.grounded, dt)
 	Hud.showDash(skiing or SkiController.mode == "ride")
 	Hud.update(
-		if SkiController.mode == "ride" then Config.Lift.speed else speed,
+		if SkiController.mode == "ride" then SkiController.rideSpeed else speed,
 		Config.altitude(root.Position.Y),
 		math.deg(math.acos(math.clamp(state.up.Y, -1, 1))),
 		root.Position.Z / Config.FinishZ
@@ -215,7 +232,24 @@ RunService.PostSimulation:Connect(function(dt)
 end)
 
 RunService.PreRender:Connect(function(dt)
-	Gondola.update()
+	-- One clock reading for cabins and riders alike.
+	local now = Workspace:GetServerTimeNow()
+	Gondola.update(now)
+	SkiController.follow(now)
+	for _, other in Players:GetPlayers() do
+		-- Other riders arrive late over the network, so put them in their cabin ourselves.
+		local character = other.Character
+		local seat = character and character:GetAttribute("Cabin")
+		if other ~= player and character and typeof(seat) == "number" then
+			local body = character:FindFirstChild("HumanoidRootPart") :: BasePart?
+			local humanoid = character:FindFirstChildOfClass("Humanoid")
+			if body and humanoid then
+				local height = humanoid.HipHeight + body.Size.Y / 2
+				body.CFrame = LiftPath.seat(seat, now, other.UserId) * CFrame.new(0, height, 0)
+			end
+		end
+	end
+
 	local root = SkiController.root()
 	if not root or not root.Parent then
 		return
@@ -229,6 +263,8 @@ RunService.PreRender:Connect(function(dt)
 		end
 		local middle = state.position + Vector3.new(0, 3, 0)
 		ChaseCamera.update(middle, forward, state.velocity, SkiController.lean, dt)
+	elseif SkiController.mode == "ride" then
+		ChaseCamera.ride(root.Position, root.CFrame.LookVector, SkiController.look(), dt)
 	else
 		ChaseCamera.release()
 	end
@@ -256,7 +292,9 @@ RunService.PreSimulation:Connect(function(dt)
 						air = if state.grounded then 0 else 1,
 					}
 					Effects.update(character, speed, state.skid, state.grounded and state.crashTimer <= 0)
-				elseif other == player and SkiController.mode == "ride" then
+				elseif
+					(other == player and SkiController.mode == "ride") or character:GetAttribute("Cabin")
+				then
 					look = { crouch = 0.05, tuck = 0, lean = 0, air = 0 }
 					Effects.update(character, 0, 0, false)
 				else

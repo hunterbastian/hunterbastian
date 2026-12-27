@@ -5,7 +5,6 @@ local Vector3, Enum = E.Vector3, E.Enum
 
 local Mountain = Harness.load("shared/Mountain")
 local LiftPath = Harness.load("shared/LiftPath")
-local Config = Harness.load("shared/Config")
 local RunTracker = Harness.load("shared/RunTracker")
 
 -- Stand-in for a character: just the members the controller touches.
@@ -113,6 +112,7 @@ return function(check)
 		return realRequire(target)
 	end
 	Harness.services.Players.LocalPlayer = {
+		UserId = 7,
 		WaitForChild = function()
 			return {
 				WaitForChild = function()
@@ -162,28 +162,64 @@ return function(check)
 	)
 	check("the body never sinks into the snow", sunk < 0.9, string.format("%.2f studs", sunk))
 
-	-- Gondola, from the first cabin to come round.
-	local best, wait = 1, math.huge
-	for cabin = 1, Config.Lift.cabins do
-		local left = (2 * LiftPath.length - LiftPath.loopPosition(cabin, clock)) / Config.Lift.speed
-		if left < wait then
-			best, wait = cabin, left
+	-- The gondola, up and back down. The rider must never jump, and must stay in the cabin.
+	steer = Vector3.zero
+	local function trip(from, checkEnd)
+		local wait = Controller.board(from)
+		local seconds, jump, adrift, cabins = 0, 0, 0, {}
+		local last = nil
+		while Controller.mode == "ride" and seconds < 120 do
+			seconds += 1 / 60
+			clock += 1 / 60
+			Controller.step(1 / 60)
+			if last then
+				jump = math.max(jump, (root.Position - last).Magnitude)
+			end
+			last = root.Position
+			local cabin = Controller.cabin()
+			if cabin > 0 then
+				cabins[cabin] = true
+				local floor = LiftPath.cabinCFrame(LiftPath.loopPosition(cabin, clock))
+				local inside = floor:PointToObjectSpace(root.Position)
+				if math.abs(inside.X) > 3 or math.abs(inside.Z) > 3 or math.abs(inside.Y - 3.2) > 0.1 then
+					adrift += 1
+				end
+			end
+		end
+		local count = 0
+		for _ in cabins do
+			count += 1
+		end
+		check(
+			`the gondola from the {from} takes you all the way`,
+			Controller.mode == "ski" and wait < 6 and count == 1 and checkEnd(root.Position),
+			string.format("waited %.1f s, %.0f s in all", wait, seconds)
+		)
+		check(
+			`riders from the {from} stay in the cabin and never jump`,
+			adrift == 0 and jump < 2.2,
+			string.format("biggest step %.2f studs", jump)
+		)
+	end
+	trip("valley", function(p)
+		return p.Z < 150 and p.Y > 1390
+	end)
+	-- From where you step off, you can ski to the nearest start.
+	for _ = 1, 60 * 25 do
+		clock += 1 / 60
+		local p = root.Position
+		local off = math.atan2(0 - p.X, 260 - p.Z) - Controller.state.yaw
+		steer = Vector3.new(math.clamp(-off * 3, -1, 1), 0, -1)
+		Controller.step(1 / 60)
+		if root.Position.Z > 210 then
+			break
 		end
 	end
-	clock += wait + 0.15
-	Controller.board(best)
+	check("you can ski from the summit station to a start", root.Position.Z > 210)
 	steer = Vector3.zero
-	local seconds = 0
-	while Controller.mode == "ride" and seconds < 120 do
-		seconds += 1 / 60
-		clock += 1 / 60
-		Controller.step(1 / 60)
-	end
-	check(
-		"the gondola drops you at the summit, on skis",
-		Controller.mode == "ski" and root.Position.Z < 150 and root.Position.Y > 1390,
-		string.format("%.0f s ride", seconds)
-	)
+	trip("summit", function(p)
+		return p.Z > 4200 and p.Z < 4330
+	end)
 
 	character:SetAttribute("Skiing", false)
 	check("taking skis off hands control back", Controller.mode == "walk" and not humanoid.PlatformStand)

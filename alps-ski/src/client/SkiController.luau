@@ -39,8 +39,24 @@ local character: Model? = nil
 local root: BasePart? = nil
 local humanoid: Humanoid? = nil
 local rideHeight = 3
-local rideCabin = 0
-local lastRide = 0
+
+-- A gondola trip, laid out in shared-clock time: glide to the platform, wait for the
+-- cabin, step in, ride, step out.
+type Ride = {
+	cabin: number,
+	to: LiftPath.Station,
+	from: CFrame,
+	platform: CFrame,
+	landing: CFrame,
+	calledAt: number,
+	boardAt: number,
+	leaveAt: number,
+}
+local GLIDE = 0.7
+local HOP = 0.5
+local ride: Ride? = nil
+SkiController.rideSpeed = 0
+
 local tumble = 0
 local lostTime = 0
 local jumpQueued = 0
@@ -132,6 +148,9 @@ local world: SkiPhysics.World = {
 
 local function setMode(mode: string)
 	SkiController.mode = mode
+	if mode ~= "ride" then
+		ride = nil
+	end
 	if not humanoid then
 		return
 	end
@@ -169,6 +188,7 @@ function SkiController.bind(newCharacter: Model)
 	humanoid = newCharacter:WaitForChild("Humanoid") :: Humanoid
 	root = newCharacter:WaitForChild("HumanoidRootPart") :: BasePart
 	SkiController.mode = "none"
+	ride = nil
 
 	local function sync()
 		if character ~= newCharacter or not humanoid or not root then
@@ -210,36 +230,95 @@ function SkiController.goToStart(runId: string)
 	SkiController.placeAt(Vector3.new(x, Mountain.height(x, z), z), 0)
 end
 
-function SkiController.board(cabin: number)
-	rideCabin = cabin
-	lastRide = 0
+-- Head for the next cabin at a station. Returns the seconds until it arrives.
+function SkiController.board(station: LiftPath.Station): number
+	if not root then
+		return 0
+	end
+	local now = Workspace:GetServerTimeNow()
+	local cabin, boardAt = LiftPath.nextCabin(station, now + GLIDE + 0.2)
+	local lift = CFrame.new(0, rideHeight, 0)
+	local platform = LiftPath.platform(station) * lift
+	local to: LiftPath.Station = if station == "valley" then "summit" else "valley"
+	local landing = LiftPath.platform(to).Position
+	-- Far across the village, skip the trudge and start on the platform.
+	local near = (root.Position - platform.Position).Magnitude < 90
 	setMode("ride")
+	ride = {
+		cabin = cabin,
+		to = to,
+		from = if near then root.CFrame else platform,
+		platform = platform,
+		landing = CFrame.lookAt(landing, landing + Vector3.zAxis) * lift,
+		calledAt = now,
+		boardAt = boardAt,
+		leaveAt = boardAt + LiftPath.halfTime,
+	}
+	return boardAt - now
 end
 
-function SkiController.leaveLift()
-	if SkiController.mode == "ride" then
-		local x, z = 150, 104
-		SkiController.placeAt(Vector3.new(x, Mountain.height(x, z), z), 0)
+-- The cabin you are in, or 0.
+function SkiController.cabin(): number
+	if not ride then
+		return 0
+	end
+	local now = Workspace:GetServerTimeNow()
+	return if now >= ride.boardAt + HOP and now < ride.leaveAt then ride.cabin else 0
+end
+
+local function smooth(t: number): number
+	t = math.clamp(t, 0, 1)
+	return t * t * (3 - 2 * t)
+end
+
+local function rideCFrame(trip: Ride, now: number): CFrame
+	if now < trip.boardAt then
+		return trip.from:Lerp(trip.platform, smooth((now - trip.calledAt) / GLIDE))
+	end
+	local seat = LiftPath.seat(trip.cabin, now, player.UserId) * CFrame.new(0, rideHeight, 0)
+	if now < trip.boardAt + HOP then
+		return trip.platform:Lerp(seat, smooth((now - trip.boardAt) / HOP))
+	elseif now > trip.leaveAt then
+		return seat:Lerp(trip.landing, smooth((now - trip.leaveAt) / HOP))
+	end
+	return seat
+end
+
+-- Puts the rider where they belong at `now`. Called again just before drawing with the
+-- same clock reading as the cabins, or the two would shake against each other.
+function SkiController.follow(now: number)
+	if ride and root then
+		root.CFrame = rideCFrame(ride, now)
 	end
 end
 
--- 0 at the bottom, 1 at the top.
-function SkiController.rideProgress(): number
-	return lastRide / LiftPath.length
+-- Thumbstick or keys, for looking around on the way up.
+function SkiController.look(): Vector3
+	return if controls then controls:GetMoveVector() else Vector3.zero
 end
 
 local function stepRide()
-	local place = LiftPath.loopPosition(rideCabin, Workspace:GetServerTimeNow())
-	-- Past the summit wheel the loop position jumps to the down lane: that is our stop.
-	if place > LiftPath.length - 26 or place < lastRide - 50 then
-		SkiController.leaveLift()
+	local trip = ride
+	if not trip then
 		return
 	end
-	lastRide = place
 	local body = root :: BasePart
-	body.CFrame = LiftPath.cabinCFrame(place) * CFrame.new(0, rideHeight + 0.2, 0.5)
-	body.AssemblyLinearVelocity = LiftPath.direction * Config.Lift.speed
+	local now = Workspace:GetServerTimeNow()
+	if now >= trip.leaveAt + HOP then
+		SkiController.placeAt(trip.landing.Position - Vector3.new(0, rideHeight, 0), 0)
+		SkiController.rideSpeed = 0
+		if SkiController.mode == "ski" then
+			-- A little glide, clear of the doors.
+			SkiController.state.velocity = Vector3.zAxis * 14
+		end
+		return
+	end
+	local frame = rideCFrame(trip, now)
+	local velocity = (frame.Position - rideCFrame(trip, now - 1 / 60).Position) * 60
+	body.CFrame = frame
+	body.AssemblyLinearVelocity = velocity
 	body.AssemblyAngularVelocity = Vector3.zero
+	SkiController.rideSpeed = velocity.Magnitude
 end
 
 local function stepSki(dt: number): { SkiPhysics.Event }

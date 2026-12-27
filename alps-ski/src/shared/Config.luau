@@ -65,6 +65,8 @@ Config.Physics = {
 
 Config.Lift = {
 	speed = 100,
+	stationSpeed = 12, -- slow enough to step on and off
+	acceleration = 25,
 	cabins = 24,
 	laneOffset = 11,
 	cabinDrop = 13, -- cabin floor below the cable

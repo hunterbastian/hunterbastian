@@ -18,7 +18,7 @@ local MEDIUM = Enum.Font.BuilderSansMedium
 local BOLD = Enum.Font.BuilderSansBold
 local TRACK = 250
 
-type Handlers = { pickRun: (string) -> (), restart: () -> (), rideUp: () -> () }
+type Handlers = { pickRun: (string) -> (), restart: () -> (), rideLift: () -> () }
 
 local ui: { [string]: any } = {}
 local toastId = 0
@@ -111,7 +111,7 @@ local function choice(
 		Position = UDim2.fromOffset(42, 9),
 		Size = UDim2.fromOffset(120, 22),
 	}, button)
-	make("TextLabel", {
+	local detailLabel = make("TextLabel", {
 		Text = detail,
 		Font = MEDIUM,
 		TextSize = 14,
@@ -121,7 +121,7 @@ local function choice(
 		Size = UDim2.fromOffset(120, 18),
 	}, button)
 	button.Activated:Connect(onPick)
-	return button
+	return detailLabel
 end
 
 function Hud.create(parent: Instance, handlers: Handlers)
@@ -261,6 +261,7 @@ function Hud.create(parent: Instance, handlers: Handlers)
 			{ "S", "Brake" },
 			{ "Space", "Jump" },
 			{ "R", "Back to the start" },
+			{ "G", "Ride the gondola" },
 			{ "F", "Skis on or off" },
 		}
 		else {
@@ -289,7 +290,7 @@ function Hud.create(parent: Instance, handlers: Handlers)
 		Name = "Picker",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.new(0.5, 0, 0, 70),
-		Size = UDim2.fromOffset(548, 58),
+		Size = UDim2.fromOffset(734, 58),
 		Visible = false,
 	}, stage)
 	for index, run in Config.Runs do
@@ -300,8 +301,7 @@ function Hud.create(parent: Instance, handlers: Handlers)
 			handlers.pickRun(run.id)
 		end)
 	end
-	local detail = if UserInputService.KeyboardEnabled then "Ride up · key G" else "Ride up"
-	ui.ride = choice(ui.picker, #Config.Runs + 1, "Gondola", detail, PALETTE.dusk, handlers.rideUp)
+	ui.rideDetail = choice(ui.picker, #Config.Runs + 1, "Gondola", "", PALETTE.dusk, handlers.rideLift)
 
 	-- Result card.
 	local card = panel(stage, "Result", {
@@ -345,7 +345,7 @@ function Hud.create(parent: Instance, handlers: Handlers)
 		camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
 	end
 	if ui.compact then
-		ui.hints.Position = UDim2.fromOffset(28, 70)
+		ui.hints.Position = UDim2.fromOffset(28, 144) -- below the picker
 		ui.hints.AnchorPoint = Vector2.zero
 	end
 end
@@ -362,11 +362,10 @@ function Hud.showDash(visible: boolean)
 	ui.track.Visible = visible
 end
 
-function Hud.showPicker(visible: boolean, withGondola: boolean?)
+function Hud.showPicker(visible: boolean, inValley: boolean)
 	ui.picker.Visible = visible
-	ui.ride.Visible = withGondola == true
-	-- Keep the row centred whether it holds three choices or four.
-	ui.picker.Size = UDim2.fromOffset(if withGondola then 734 else 548, 58)
+	local ride = if inValley then "Ride up" else "Ride down"
+	ui.rideDetail.Text = if UserInputService.KeyboardEnabled then ride .. " · key G" else ride
 end
 
 function Hud.hideHints()

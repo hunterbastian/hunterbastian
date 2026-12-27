@@ -20,6 +20,9 @@ toggleSkis.Parent = remotes
 local runResult = Instance.new("RemoteEvent")
 runResult.Name = "RunResult"
 runResult.Parent = remotes
+local inCabin = Instance.new("RemoteEvent")
+inCabin.Name = "InCabin"
+inCabin.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 Players.CharacterAutoLoads = false
@@ -94,13 +97,24 @@ toggleSkis.OnServerEvent:Connect(function(player)
 	end
 end)
 
+-- Lets every client draw gondola riders inside their cabin. Purely for show.
+inCabin.OnServerEvent:Connect(function(player, cabin: unknown)
+	local character = player.Character
+	if not character or typeof(cabin) ~= "number" then
+		return
+	end
+	local real = cabin % 1 == 0 and cabin >= 1 and cabin <= Config.Lift.cabins
+	character:SetAttribute("Cabin", if real then cabin else nil)
+end)
+
 -- Official timing. The server watches positions itself, so no client can report a time.
 RunService.Heartbeat:Connect(function()
 	local now = os.clock()
 	for player, tracker in trackers do
 		local character = player.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
-		if character and root and character:GetAttribute("Skiing") then
+		local skiing = character and character:GetAttribute("Skiing") and not character:GetAttribute("Cabin")
+		if root and skiing then
 			for _, event in RunTracker.update(tracker, root.Position, now) do
 				if event.kind == "finish" then
 					local previous = Records.best(player, event.runId)

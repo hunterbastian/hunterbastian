@@ -19,10 +19,18 @@ The mountain is generated when the server starts, so Studio's edit view looks em
 | Space | Jump |
 | 1 / 2 / 3 | Start Edelweiss (blue), Murmeltier (red) or Nordwand (black) |
 | R | Back to the start |
-| G | Ride the gondola, from the bottom |
+| G | Ride the gondola, up from the village or down from the summit |
 | F | Skis on or off |
 
 Gamepad and touch steer with the thumbstick.
+
+## The gondola
+
+Ski or walk into either station and use the prompt, or press G anywhere in the village or at the summit. The next cabin is never more than six seconds away. You step in, ride for just under a minute, and step out at the other end. On the way, A / D turn the view and W / S tilt it. R skips the ride.
+
+Cabins can be shared. Cabin speed, spacing and station speed are under `Config.Lift`.
+
+## Timing
 
 A run counts when you cross its start and finish. Each missed gate adds 3 seconds.
 
@@ -35,6 +43,7 @@ A run counts when you cross its start and finish. Each missed gate adds 3 second
 | How skiing feels | `src/shared/SkiPhysics.luau` |
 | Trees, gates, markers | `src/server/Scenery.luau` |
 | Village, stations, summit | `src/server/Village.luau` |
+| The gondola's route and motion | `src/shared/LiftPath.luau` |
 | Body poses | `src/client/SkierPose.luau` |
 | Interface | `src/client/Hud.luau` |
 | Light and haze | `default.project.json` |

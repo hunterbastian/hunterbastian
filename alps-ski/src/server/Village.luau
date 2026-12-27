@@ -146,8 +146,16 @@ local function lamp(parent: Instance, position: Vector3)
 	light.Parent = bulb
 end
 
--- Open-sided hall over the end of the cable. Its deck is at ground level.
-local function station(parent: Instance, name: string, foot: Vector3, outward: Vector3): Model
+-- Open-ended hall over the end of the cable. Cabins come round the wheel to a deck that
+-- is level with their floors. `townSide` is the side people arrive from, -1 or 1.
+local function station(
+	parent: Instance,
+	name: string,
+	foot: Vector3,
+	outward: Vector3,
+	townSide: number,
+	action: string
+)
 	local model = Build.model(parent, name)
 	local base = CFrame.lookAt(foot, foot + outward)
 	Build.part(
@@ -159,26 +167,55 @@ local function station(parent: Instance, name: string, foot: Vector3, outward: V
 	)
 	for x = -1, 1, 2 do
 		for z = -1, 1, 2 do
-			Build.part(model, Vector3.new(2.4, 32, 2.4), base * CFrame.new(x * 26, 16, z * 21), STEEL)
+			Build.part(model, Vector3.new(2.4, 24, 2.4), base * CFrame.new(x * 26, 12, z * 21), STEEL)
 		end
 	end
-	gableRoof(model, base * CFrame.new(0, 31, 0), 64, 54, 9, TIMBERS[2])
-	-- Bullwheel under the roof.
+	gableRoof(model, base * CFrame.new(0, 23, 0), 64, 54, 9, TIMBERS[2])
+	-- Bullwheel under the roof, at the height of the cable, and the beam the cable leaves over.
 	Build.part(
 		model,
-		Vector3.new(1.6, 23, 23),
-		base * CFrame.new(0, 23, 10) * CFrame.Angles(0, 0, math.pi / 2),
+		Vector3.new(1.2, Config.Lift.laneOffset * 2, Config.Lift.laneOffset * 2),
+		base * CFrame.new(0, 14.9, 0) * CFrame.Angles(0, 0, math.pi / 2),
 		STEEL,
 		{
 			Shape = Enum.PartType.Cylinder,
 			CanCollide = false,
 		}
 	)
+	Build.part(model, Vector3.new(50, 1.4, 1.4), base * CFrame.new(0, 15.6, -21), STEEL, GHOST)
 	-- Glass side walls.
 	for x = -1, 1, 2 do
 		Build.part(model, Vector3.new(0.5, 11, 40), base * CFrame.new(x * 26, 6, 0), PALETTE.mist, GLASS)
 	end
-	return model
+
+	for _, face in
+		{
+			base * CFrame.new(0, 20, -21.8),
+			base * CFrame.new(townSide * 27.4, 17, 0) * CFrame.Angles(0, -townSide * math.pi / 2, 0),
+		}
+	do
+		Build.sign(
+			Build.part(model, Vector3.new(26, 5, 0.6), face, PALETTE.ink, GHOST),
+			"GONDOLA",
+			PALETTE.bone
+		)
+	end
+
+	local kiosk = Build.part(
+		model,
+		Vector3.new(4, 6, 1.2),
+		base * CFrame.new(-20, 3.6, 16),
+		PALETTE.dusk,
+		{ Name = "Boarding" }
+	)
+	local prompt = Instance.new("ProximityPrompt")
+	prompt.Name = "Board"
+	prompt.ActionText = action
+	prompt.ObjectText = "Gondola"
+	prompt.MaxActivationDistance = 46
+	prompt.RequiresLineOfSight = false
+	prompt.HoldDuration = 0
+	prompt.Parent = kiosk
 end
 
 local function gondola(world: Instance)
@@ -209,26 +246,12 @@ local function gondola(world: Instance)
 		end
 	end
 
-	local baseFoot = LiftPath.points[1] - Vector3.new(0, 22, 0)
-	local topFoot = LiftPath.points[#LiftPath.points] - Vector3.new(0, 22, 0)
-	local valley = station(folder, "ValleyStation", baseFoot, LiftPath.direction)
-	station(folder, "SummitStation", topFoot, -LiftPath.direction)
-
-	local kiosk = Build.part(
-		valley,
-		Vector3.new(4, 6, 1.2),
-		CFrame.lookAt(baseFoot, baseFoot + LiftPath.direction) * CFrame.new(-20, 3.6, 20),
-		PALETTE.dusk,
-		{ Name = "Boarding" }
-	)
-	local prompt = Instance.new("ProximityPrompt")
-	prompt.Name = "Board"
-	prompt.ActionText = "Ride to the summit"
-	prompt.ObjectText = "Gondola"
-	prompt.MaxActivationDistance = 42
-	prompt.RequiresLineOfSight = false
-	prompt.HoldDuration = 0
-	prompt.Parent = kiosk
+	local function foot(point: Vector3): Vector3
+		return Vector3.new(point.X, Mountain.height(point.X, point.Z), point.Z)
+	end
+	local bottom, top = foot(LiftPath.Base), foot(LiftPath.Top)
+	station(folder, "ValleyStation", bottom, LiftPath.direction, -1, "Ride to the summit")
+	station(folder, "SummitStation", top, -LiftPath.direction, 1, "Ride to the village")
 end
 
 local function records(parent: Instance, base: CFrame)

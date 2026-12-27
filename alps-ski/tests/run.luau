@@ -243,24 +243,55 @@ check(
 
 -- Lift ----------------------------------------------------------------------
 local lowest, where = math.huge, 0
-for d = 60, LiftPath.length - 60, 5 do
-	local c = LiftPath.cableAt(d)
-	for lane = -1, 1, 2 do
-		local p = c + LiftPath.side * (lane * Config.Lift.laneOffset)
-		for wide = -5, 5, 5 do
-			local q = p + LiftPath.side * wide
-			local gap = p.Y - Config.Lift.cabinDrop - Mountain.height(q.X, q.Z)
-			if gap < lowest then
-				lowest, where = gap, d
-			end
+-- The cable bends over each tower, which is worth a few studs/s in one frame.
+local nearest, fastest, sharpest = math.huge, 0, 0
+local step = 1 / 60
+local last = LiftPath.cabinCFrame(LiftPath.loopPosition(1, 0))
+local lastSpeed = Config.Lift.stationSpeed
+for tick = 1, math.ceil(LiftPath.period / step) do
+	local now = tick * step
+	local place = LiftPath.loopPosition(1, now)
+	local cabin = LiftPath.cabinCFrame(place)
+	for _, corner in { { -4, -4.7 }, { 4, -4.7 }, { -4, 4.7 }, { 4, 4.7 }, { 0, 0 } } do
+		local p = cabin * Vector3.new(corner[1], -0.3, corner[2])
+		local gap = p.Y - Mountain.height(p.X, p.Z)
+		if gap < lowest then
+			lowest, where = gap, place
 		end
 	end
+	local speed = (cabin.Position - last.Position).Magnitude / step
+	fastest = math.max(fastest, speed)
+	sharpest = math.max(sharpest, math.abs(speed - lastSpeed))
+	nearest = math.min(
+		nearest,
+		(cabin.Position - LiftPath.cabinCFrame(LiftPath.loopPosition(2, now)).Position).Magnitude
+	)
+	last, lastSpeed = cabin, speed
 end
+check("cabins clear the ground", lowest > 0.6, string.format("lowest %.1f studs at %d", lowest, where))
 check(
-	"cabins clear the ground",
-	lowest > 5,
-	string.format("lowest %.0f studs at %d of %d", lowest, where, LiftPath.length)
+	"cabins move smoothly all the way round",
+	fastest < Config.Lift.speed + 1 and sharpest < 5,
+	string.format("top %.0f, biggest change in a frame %.2f", fastest, sharpest)
 )
+check("cabins keep apart in the stations", nearest > 14, string.format("%.0f studs", nearest))
+for _, station in { "valley", "summit" } do
+	local cabin, at = LiftPath.nextCabin(station, 1000)
+	local place = LiftPath.loopPosition(cabin, at)
+	local gap = LiftPath.platform(station).Position - LiftPath.cabinCFrame(place).Position
+	check(
+		`a cabin meets the {station} platform, doors open`,
+		at - 1000 < 6 and gap.Magnitude < 10 and math.abs(gap.Y) < 0.5 and LiftPath.doors(place) == 1,
+		string.format("in %.1f s, %.1f studs away, step %.1f", at - 1000, gap.Magnitude, gap.Y)
+	)
+	-- The doors are on the right of the cabin, and so must the platform be.
+	check(`the {station} doors face the platform`, LiftPath.cabinCFrame(place).RightVector:Dot(gap) > 5)
+end
+local open = 0
+for d = 60, LiftPath.length - 60, 20 do
+	open = math.max(open, LiftPath.doors(d))
+end
+check("doors stay shut on the line", open == 0)
 for index, pylon in LiftPath.pylons do
 	local foot = pylon.foot
 	check(
