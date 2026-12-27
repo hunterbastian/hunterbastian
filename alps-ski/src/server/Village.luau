@@ -8,7 +8,7 @@ local Config = require(Shared.Config)
 local Mountain = require(Shared.Mountain)
 local LiftPath = require(Shared.LiftPath)
 local Rng = require(Shared.Rng)
-local Build = require(script.Parent.Build)
+local Build = require(Shared.Build)
 
 local Village = {}
 

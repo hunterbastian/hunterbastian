@@ -22,6 +22,8 @@ The mountain is generated when the server starts, so Studio's edit view looks em
 | G | Ride the gondola, up from the village or down from the summit |
 | F | Skis on or off |
 
+**Turn this on first:** the far mountains, trees and low cloud are meshes built while the game loads. In Studio, open **Experience Settings > Security** and enable **Allow Mesh / Image APIs**, or a published game falls back to a much plainer horizon.
+
 Gamepad and touch steer with the thumbstick.
 
 ## The gondola
@@ -39,16 +41,45 @@ A run counts when you cross its start and finish. Each missed gate adds 3 second
 | To change | Edit |
 | --- | --- |
 | Speed, turning, medals, run names, colours | `src/shared/Config.luau` |
-| The shape of the mountain and pistes | `src/shared/Mountain.luau` |
+| Where the pistes run | `src/shared/Pistes.luau`, or drag them (below) |
+| Knolls, kickers, summit and village ground | `src/shared/Mountain.luau` |
+| Peaks, ridges and valleys | `tools/sculpt.py` (below) |
+| Crags, ledges and where snow lies | `src/shared/Landscape.luau` |
+| Rock, snow and forest colours in the distance | `src/client/Backdrop.luau` |
+| The sea of cloud | `src/client/CloudSea.luau` |
 | How skiing feels | `src/shared/SkiPhysics.luau` |
-| Trees, gates, markers | `src/server/Scenery.luau` |
+| Where trees stand, how they look | `src/shared/Forest.luau`, `src/client/Trees.luau` |
+| Gates, markers, arches | `src/server/Scenery.luau` |
+| Frame budget and scenery levels | `src/client/FrameBudget.luau` |
 | Village, stations, summit | `src/server/Village.luau` |
 | The gondola's route and motion | `src/shared/LiftPath.luau` |
 | Body poses | `src/client/SkierPose.luau` |
 | Interface | `src/client/Hud.luau` |
-| Light and haze | `default.project.json` |
+| Light, haze, sky clouds, streaming | `default.project.json` |
 
 For live editing, run `rojo serve` and connect with the Rojo plugin in Studio.
+
+### Dragging the pistes
+
+Each piste is a spline. In Studio's command bar, in edit mode:
+
+```lua
+require(game.ServerScriptService.Server.SplineTool).edit()
+```
+
+Drag the balls, then run the same line with `.apply()` to rebuild the snow round the new lines and save them. `.done()` clears up. If you use Rojo, copy the text of `Shared.Pistes` back into `src/shared/Pistes.luau`.
+
+### Sculpting the range
+
+`tools/sculpt.py` draws the ridges and valleys, wears them down with rivers, ice and rockfall, works out the shadows, and saves the result to `src/shared/Relief`. Change the `RIDGES` or `VALLEYS` lists, then:
+
+```sh
+pip install numpy scipy numba
+lune run tools/pistes pistes.json
+python3 tools/sculpt.py pistes.json
+```
+
+Shadows are baked for the sun in `default.project.json`. If you change `ClockTime` or `GeographicLatitude` there, change them in `sculpt.py` and run it again.
 
 ### Sculpting by hand
 
@@ -60,6 +91,11 @@ require(game.ServerScriptService.Server.World).build()
 
 The game keeps a mountain it finds in Workspace. Gates and timing still follow `Mountain.luau`, so leave the pistes roughly where they are.
 
+## Keeping it smooth
+
+- **Streaming.** Players load only the mountain near them. A light mesh of the whole range is always there, so nothing pops out of an empty sky, and the skier keeps going if the snow ahead is late.
+- **Frame budget.** Building work is spread over many frames. If the game runs slowly, clouds, spray, glow and shadows step down through three levels, then return. Studio shows the frame time and level in the corner.
+
 ## Leaderboards
 
 Best times save once the place is published. To test saving in Studio, turn on **Game Settings > Security > Enable Studio Access to API Services**. Without it, times last for the session.
@@ -70,4 +106,4 @@ Best times save once the place is published. To test saving in Studio, turn on *
 lune run tests/run
 ```
 
-The tests ski every run with a bot, check jumps, crashes, timing and gondola clearance, and drive the real controller and HUD against a stand-in engine. They don't replace a playtest in Studio.
+The tests ski every run with a bot, check jumps, crashes, timing and gondola clearance, build the horizon, trees and clouds within Roblox's size limits, and drive the real controller and HUD against a stand-in engine. They don't replace a playtest in Studio.

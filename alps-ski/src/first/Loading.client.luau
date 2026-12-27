@@ -52,18 +52,17 @@ fill.Parent = rail
 local player = Players.LocalPlayer
 gui.Parent = player:WaitForChild("PlayerGui")
 
+-- The mountain streams in around you. Wait for the snow under your feet.
 local function groundArrived(): boolean
-	-- Terrain keeps streaming in after the server says it is done. Look for snow
-	-- at the summit, halfway and at the finish.
+	local character = player.Character
+	local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
+	if not root then
+		return false
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Include
 	params.FilterDescendantsInstances = { Workspace.Terrain }
-	for _, z in { 160, 2100, 4060 } do
-		if not Workspace:Raycast(Vector3.new(0, 1800, z), Vector3.new(0, -2400, 0), params) then
-			return false
-		end
-	end
-	return true
+	return Workspace:Raycast(root.Position + Vector3.yAxis * 20, Vector3.yAxis * -200, params) ~= nil
 end
 
 local deadline = os.clock() + 90
@@ -72,13 +71,18 @@ while os.clock() < deadline do
 	if typeof(progress) == "number" then
 		fill.Size = UDim2.fromScale(progress, 1)
 	end
-	if Workspace:GetAttribute("WorldReady") and player.Character and groundArrived() then
+	if
+		Workspace:GetAttribute("WorldReady")
+		and Workspace:GetAttribute("HorizonReady")
+		and groundArrived()
+	then
 		break
 	end
 	task.wait(0.1)
 end
 fill.Size = UDim2.fromScale(1, 1)
 task.wait(0.4)
+Workspace:SetAttribute("CurtainUp", true)
 
 local fade = TweenInfo.new(0.9, Enum.EasingStyle.Sine)
 TweenService:Create(back, fade, { BackgroundTransparency = 1 }):Play()

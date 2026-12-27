@@ -3,6 +3,7 @@ if not game:IsLoaded() then
 	game.Loaded:Wait()
 end
 
+local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -19,16 +20,20 @@ local SkiPhysics = require(Shared.SkiPhysics)
 
 local Backdrop = require(script.Parent.Backdrop)
 local ChaseCamera = require(script.Parent.ChaseCamera)
+local CloudSea = require(script.Parent.CloudSea)
 local Effects = require(script.Parent.Effects)
+local FrameBudget = require(script.Parent.FrameBudget)
 local Gondola = require(script.Parent.Gondola)
 local Hud = require(script.Parent.Hud)
 local SkiController = require(script.Parent.SkiController)
 local SkierPose = require(script.Parent.SkierPose)
+local Trees = require(script.Parent.Trees)
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
 local toggleSkis = remotes:WaitForChild("ToggleSkis") :: RemoteEvent
 local runResult = remotes:WaitForChild("RunResult") :: RemoteEvent
+local prefetch = remotes:WaitForChild("Prefetch") :: RemoteEvent
 local inCabin = remotes:WaitForChild("InCabin") :: RemoteEvent
 
 local tracker = RunTracker.new()
@@ -41,6 +46,7 @@ local function restart(runId: string)
 	finished = false
 	Hud.hideResult()
 	RunTracker.cancel(tracker)
+	prefetch:FireServer("summit")
 	SkiController.goToStart(runId)
 	ChaseCamera.snap(Vector3.zAxis)
 end
@@ -61,6 +67,7 @@ local function rideLift()
 	Hud.hideHints()
 	RunTracker.cancel(tracker)
 	local station: LiftPath.Station = if z >= Config.FinishZ then "valley" else "summit"
+	prefetch:FireServer(station)
 	local wait = SkiController.board(station)
 	ChaseCamera.startRide(LiftPath.platform(station).LookVector)
 	Hud.toast(string.format("Next cabin in %d s", math.ceil(wait)))
@@ -74,7 +81,24 @@ Hud.create(player:WaitForChild("PlayerGui"), {
 	end,
 })
 Gondola.create()
-task.spawn(Backdrop.create, Workspace)
+FrameBudget.start()
+FrameBudget.onLevel(function(level)
+	-- Costly light goes first when frames run long.
+	Lighting.GlobalShadows = level > 1
+	for _, effect in Lighting:GetChildren() do
+		if effect:IsA("SunRaysEffect") or effect:IsA("BloomEffect") then
+			effect.Enabled = level > 1
+		end
+	end
+end)
+Backdrop.setSun(Lighting:GetSunDirection())
+task.spawn(function()
+	Backdrop.create(Workspace)
+end)
+task.spawn(function()
+	Trees.create(Workspace)
+	CloudSea.create(Workspace)
+end)
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -176,6 +200,7 @@ local function track(position: Vector3)
 			Hud.toast(`Missed gate, +{Config.MissedGatePenalty} s`, Config.Palette.dusk)
 		elseif event.kind == "finish" then
 			finished = true
+			prefetch:FireServer("summit") -- most people go straight back up
 			SkiController.autoBrake = true
 		elseif event.kind == "cancel" and position.Z > Config.FinishZ then
 			SkiController.autoBrake = true

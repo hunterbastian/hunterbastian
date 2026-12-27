@@ -37,7 +37,7 @@ Config.FinishZ = 4080
 Config.FinishHalfWidth = 70
 Config.MissedGatePenalty = 3
 Config.TreeLine = 960
-Config.MaxTrees = 900
+Config.MaxTrees = 1400
 
 Config.Physics = {
 	gravity = 60,

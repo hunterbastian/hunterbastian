@@ -118,6 +118,12 @@ local world: SkiPhysics.World = {
 	ground = function(position: Vector3): (number?, Vector3, string)
 		local hit = castDown(position)
 		if not hit then
+			-- The snow here has not streamed in yet. Ski the maths it is made from.
+			local map = Config.Map
+			local x, z = position.X, position.Z
+			if x > map.minX + 8 and x < map.maxX - 8 and z > map.minZ + 8 and z < map.maxZ - 8 then
+				return Mountain.height(x, z), Mountain.normal(x, z, REACH), Mountain.surface(x, z)
+			end
 			return nil, Vector3.yAxis, "powder"
 		end
 		local surface = SURFACES[hit.Material] or "groomed"
@@ -337,7 +343,7 @@ local function stepSki(dt: number): { SkiPhysics.Event }
 	end
 
 	-- Safety net: under or off the map.
-	lostTime = if castDown(state.position) then 0 else lostTime + dt
+	lostTime = if world.ground(state.position) then 0 else lostTime + dt
 	if lostTime > 1.5 or state.position.Y < -200 then
 		lostTime = 0
 		SkiController.goToStart("red")

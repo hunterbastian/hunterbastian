@@ -54,6 +54,7 @@ local function fakeCharacter()
 end
 
 local clock = 1000
+local missing = -math.huge
 local steer = Vector3.zero
 local signal = { Connect = function() end }
 local MATERIAL = {
@@ -78,6 +79,9 @@ Harness.services.Players = {
 }
 Harness.services.Workspace = {
 	Raycast = function(_, from)
+		if from.Z < missing then
+			return nil -- not streamed in
+		end
 		local y = Mountain.height(from.X, from.Z)
 		if y > from.Y then
 			return nil
@@ -220,6 +224,25 @@ return function(check)
 	trip("summit", function(p)
 		return p.Z > 4200 and p.Z < 4330
 	end)
+
+	-- Snow that has not streamed in: the skier must stay up on the maths.
+	Controller.goToStart("blue")
+	missing = 1200
+	local dip = 0
+	for _ = 1, 60 * 14 do
+		clock += 1 / 60
+		local p = root.Position
+		local off = math.atan2(Mountain.center("blue", p.Z + 60) - p.X, 60) - Controller.state.yaw
+		steer = Vector3.new(math.clamp(-off * 3, -1, 1), 0, -1)
+		Controller.step(1 / 60)
+		dip = math.max(dip, Mountain.height(root.Position.X, root.Position.Z) - (root.Position.Y - 3))
+	end
+	missing = -math.huge
+	check(
+		"you can ski over snow that has not streamed in",
+		root.Position.Z > 600 and dip < 0.9,
+		string.format("z %.0f, %.2f studs deep", root.Position.Z, dip)
+	)
 
 	character:SetAttribute("Skiing", false)
 	check("taking skis off hands control back", Controller.mode == "walk" and not humanoid.PlatformStand)

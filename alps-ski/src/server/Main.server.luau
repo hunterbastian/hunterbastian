@@ -6,6 +6,7 @@ local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
+local LiftPath = require(Shared.LiftPath)
 local RunTracker = require(Shared.RunTracker)
 
 local Gear = require(script.Parent.Gear)
@@ -23,6 +24,9 @@ runResult.Parent = remotes
 local inCabin = Instance.new("RemoteEvent")
 inCabin.Name = "InCabin"
 inCabin.Parent = remotes
+local prefetch = Instance.new("RemoteEvent")
+prefetch.Name = "Prefetch"
+prefetch.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 Players.CharacterAutoLoads = false
@@ -31,6 +35,7 @@ Gear.setup()
 local ready = false
 local trackers: { [Player]: RunTracker.Tracker } = {}
 local lastToggle: { [Player]: number } = {}
+local lastPrefetch: { [Player]: number } = {}
 
 local function onCharacter(player: Player, character: Model)
 	trackers[player] = RunTracker.new()
@@ -75,6 +80,7 @@ Players.PlayerAdded:Connect(onPlayer)
 Players.PlayerRemoving:Connect(function(player)
 	trackers[player] = nil
 	lastToggle[player] = nil
+	lastPrefetch[player] = nil
 end)
 for _, player in Players:GetPlayers() do
 	task.spawn(onPlayer, player)
@@ -95,6 +101,17 @@ toggleSkis.OnServerEvent:Connect(function(player)
 	else
 		Gear.equip(character, player.UserId)
 	end
+end)
+
+-- Streams in the far end of the mountain before a player is sent there.
+prefetch.OnServerEvent:Connect(function(player, station: unknown)
+	local now = os.clock()
+	if (station ~= "summit" and station ~= "valley") or now - (lastPrefetch[player] or 0) < 0.5 then
+		return
+	end
+	lastPrefetch[player] = now
+	local at = LiftPath.platform(station :: LiftPath.Station).Position
+	pcall(player.RequestStreamAroundAsync, player, at, 5)
 end)
 
 -- Lets every client draw gondola riders inside their cabin. Purely for show.

@@ -3,6 +3,8 @@
 
 local SoundService = game:GetService("SoundService")
 
+local FrameBudget = require(script.Parent.FrameBudget)
+
 local Effects = {}
 
 type Kit = { spray: ParticleEmitter, tracks: { Trail }, parts: { Instance } }
@@ -82,7 +84,7 @@ function Effects.update(character: Model, speed: number, skid: number, grounded:
 		trail.Enabled = grounded
 	end
 	if grounded and speed > 8 then
-		kit.spray.Rate = math.clamp(speed * 0.25 + skid * 5, 0, 220)
+		kit.spray.Rate = math.clamp(speed * 0.25 + skid * 5, 0, 220) * FrameBudget.level / 3
 	else
 		kit.spray.Rate = 0
 	end

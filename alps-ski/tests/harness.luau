@@ -33,7 +33,8 @@ local environment
 local function load(target)
 	local path = target.__path
 	if cache[path] == nil then
-		local source = fs.readFile(path .. ".luau")
+		local file = if fs.isDir(path) then path .. "/init" else path
+		local source = fs.readFile(file .. ".luau")
 		local env = table.clone(environment)
 		env.script = node(path)
 		cache[path] = luau.load(source, { debugName = path, environment = env, codegenEnabled = true })()

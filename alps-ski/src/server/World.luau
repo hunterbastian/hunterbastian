@@ -2,9 +2,11 @@
 -- Builds the whole mountain once. If a "Mountain" folder is already in Workspace
 -- (because you baked it in Studio and edited it by hand), that one is kept.
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 
-local Build = require(script.Parent.Build)
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Build = require(Shared.Build)
 local Scenery = require(script.Parent.Scenery)
 local TerrainBuilder = require(script.Parent.TerrainBuilder)
 local Village = require(script.Parent.Village)

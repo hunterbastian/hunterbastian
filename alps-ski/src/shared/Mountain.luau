@@ -1,12 +1,15 @@
 --!native
 --!strict
--- The mountain as pure maths: height(x, z) for any point, plus where the pistes,
+-- The ski area as pure maths: height(x, z) for any point, plus where the pistes,
 -- gates and trees go. The server turns it into Terrain; tests ski it directly.
+-- Pistes are cut into the wider Landscape along the splines in Pistes.
 --
 -- +Z runs downhill, from the summit station (z = 0) to the village (z ~ 4300).
 -- Facing downhill, -X is on your right.
 
 local Config = require(script.Parent.Config)
+local Landscape = require(script.Parent.Landscape)
+local Pistes = require(script.Parent.Pistes) :: { [string]: { Vector3 } }
 
 local Mountain = {}
 
@@ -14,7 +17,7 @@ export type Gate = { x: number, z: number, halfWidth: number }
 export type Surface = "groomed" | "powder" | "ice" | "rock"
 
 local MAP = Config.Map
-local SHOULDER = 46
+local SHOULDER = 64
 
 local function clamp01(value: number): number
 	return if value < 0 then 0 elseif value > 1 then 1 else value
@@ -63,86 +66,40 @@ local function profile(points: { { number } }): (number) -> number
 	end
 end
 
-type Kicker = { z: number, side: number, height: number }
-type Shape = {
-	center: (number) -> number,
-	profile: (number) -> number,
-	kickers: { Kicker },
-}
-
--- Each piste is a centre line x(z) that starts at `top`, swings out to `mid`
--- and comes home to `bottom`, plus its own height profile.
-local function centerLine(
-	top: number,
-	mid: number,
-	bottom: number,
-	swing: number,
-	period: number,
-	phase: number
-)
+-- Smoothest curve through {z, x} points, so a piste never kinks at a control point.
+local function curve(points: { { number } }): (number) -> number
+	local count = #points
+	local bend, right = table.create(count, 0), table.create(count, 0)
+	for i = 2, count - 1 do
+		local before, after = points[i][1] - points[i - 1][1], points[i + 1][1] - points[i][1]
+		local kink = (points[i + 1][2] - points[i][2]) / after - (points[i][2] - points[i - 1][2]) / before
+		local pivot = 2 * (before + after) - before * right[i - 1]
+		right[i] = after / pivot
+		bend[i] = (6 * kink - before * bend[i - 1]) / pivot
+	end
+	for i = count - 1, 2, -1 do
+		bend[i] -= right[i] * bend[i + 1]
+	end
 	return function(z: number): number
-		local out = lerp(top, mid, smooth(190, 760, z))
-		local home = lerp(out, bottom, smooth(3300, 4060, z))
-		local envelope = smooth(620, 1000, z) * (1 - smooth(3300, 3900, z))
-		return home + math.sin((z - 620) / period * 2 * math.pi + phase) * swing * envelope
+		local at = math.clamp(z, points[1][1], points[count][1])
+		local i = 1
+		while i < count - 1 and at > points[i + 1][1] do
+			i += 1
+		end
+		local width = points[i + 1][1] - points[i][1]
+		local b = (at - points[i][1]) / width
+		local a = 1 - b
+		return a * points[i][2]
+			+ b * points[i + 1][2]
+			+ ((a ^ 3 - a) * bend[i] + (b ^ 3 - b) * bend[i + 1]) * width * width / 6
 	end
 end
 
-local SHAPES: { [string]: Shape } = {
-	blue = {
-		center = centerLine(-150, -590, -240, 135, 1050, 0),
-		profile = profile({
-			{ 0, 1400 },
-			{ 90, 1399 },
-			{ 160, 1390 },
-			{ 900, 1130 },
-			{ 1800, 800 },
-			{ 2700, 480 },
-			{ 3500, 205 },
-			{ 4100, 18 },
-			{ 4250, 8 },
-			{ 4736, 8 },
-		}),
-		kickers = { { z = 2380, side = -0.45, height = 7 } },
-	},
-	red = {
-		center = centerLine(0, -10, 0, 95, 820, 0.6),
-		profile = profile({
-			{ 0, 1400 },
-			{ 90, 1399 },
-			{ 160, 1390 },
-			{ 600, 1235 },
-			{ 1000, 1020 },
-			{ 1350, 930 },
-			{ 1650, 770 },
-			{ 2150, 600 },
-			{ 2500, 430 },
-			{ 2950, 330 },
-			{ 3400, 160 },
-			{ 4100, 18 },
-			{ 4250, 8 },
-			{ 4736, 8 },
-		}),
-		kickers = { { z = 1500, side = 0.45, height = 8 }, { z = 2700, side = -0.45, height = 9 } },
-	},
-	black = {
-		center = centerLine(150, 540, 240, 60, 700, 2),
-		profile = profile({
-			{ 0, 1400 },
-			{ 90, 1399 },
-			{ 160, 1390 },
-			{ 620, 1275 },
-			{ 1150, 850 },
-			{ 1650, 680 },
-			{ 2100, 390 },
-			{ 2700, 265 },
-			{ 3100, 130 },
-			{ 4100, 18 },
-			{ 4250, 8 },
-			{ 4736, 8 },
-		}),
-		kickers = { { z = 1420, side = 0, height = 8 }, { z = 2560, side = 0.4, height = 9 } },
-	},
+type Kicker = { z: number, side: number, height: number }
+local KICKERS: { [string]: { Kicker } } = {
+	blue = { { z = 2380, side = -0.45, height = 7 } },
+	red = { { z = 1500, side = 0.45, height = 8 }, { z = 2700, side = -0.45, height = 9 } },
+	black = { { z = 1420, side = 0, height = 8 }, { z = 2560, side = 0.4, height = 9 } },
 }
 local ORDER = { "blue", "red", "black" }
 
@@ -153,17 +110,29 @@ local SIZE = LAST - FIRST + 1
 local centers: { { number } } = {}
 local slants: { { number } } = {}
 local heights: { { number } } = {}
-for index, id in ORDER do
-	local shape = SHAPES[id]
-	local c, s, h = table.create(SIZE, 0), table.create(SIZE, 0), table.create(SIZE, 0)
-	for i = 1, SIZE do
-		local z = FIRST + i - 1
-		c[i] = shape.center(z)
-		s[i] = shape.center(z + 0.5) - shape.center(z - 0.5)
-		h[i] = shape.profile(z)
+local gateCache: { [string]: { Gate } } = {}
+
+-- Lays the pistes along new control points. The spline tool calls this again.
+function Mountain.setPistes(lines: { [string]: { Vector3 } })
+	table.clear(gateCache)
+	for index, id in ORDER do
+		local line, fall = {}, {}
+		for _, point in lines[id] do
+			table.insert(line, { point.Z, point.X })
+			table.insert(fall, { point.Z, point.Y })
+		end
+		local center, drop = curve(line), profile(fall)
+		local c, s, h = table.create(SIZE, 0), table.create(SIZE, 0), table.create(SIZE, 0)
+		for i = 1, SIZE do
+			local z = FIRST + i - 1
+			c[i] = center(z)
+			s[i] = center(z + 0.5) - center(z - 0.5)
+			h[i] = drop(z)
+		end
+		centers[index], slants[index], heights[index] = c, s, h
 	end
-	centers[index], slants[index], heights[index] = c, s, h
 end
+Mountain.setPistes(Pistes)
 
 local function sample(values: { number }, z: number): number
 	local position = z - FIRST + 1
@@ -195,7 +164,7 @@ end
 local RAMP = 44
 local KICKER_HALF_WIDTH = 13
 local function kickerLift(index: number, x: number, z: number): number
-	for _, kicker in SHAPES[ORDER[index]].kickers do
+	for _, kicker in KICKERS[ORDER[index]] do
 		local t = (z - (kicker.z - RAMP)) / RAMP
 		if t > 0 and t < 1.12 then
 			local cx = sample(centers[index], z) + kicker.side * halfWidths[index]
@@ -208,55 +177,29 @@ local function kickerLift(index: number, x: number, z: number): number
 end
 
 -- Natural mountain between and outside the pistes.
-local function wildHeight(x: number, z: number): number
-	local b, r, k = sample(centers[1], z), sample(centers[2], z), sample(centers[3], z)
-	local hb, hr, hk = sample(heights[1], z), sample(heights[2], z), sample(heights[3], z)
-	local height: number
-	local away: number
-
-	if x > b and x < k then
-		local left, right, hl, hh = b, r, hb, hr
-		if x >= r then
-			left, right, hl, hh = r, k, hr, hk
-		end
-		local gap = right - left
-		local u = (x - left) / gap
-		away = math.min(x - left, right - x)
-		-- A ridge rises between neighbouring pistes once they are far enough apart.
-		local arch = math.sin(math.pi * u)
-		local room = smooth(230, 520, gap)
-		height = lerp(hl, hh, u * u * (3 - 2 * u))
-			+ arch * arch * room * (58 + 55 * noise(x, z, 420, 3)) * (1 - smooth(3500, 4000, z))
-	else
-		local outerHeight = if x <= b then hb else hk
-		away = if x <= b then b - x else x - k
-		-- The summit's shoulders fall away gently; lower down the valley walls climb.
-		local wall = lerp(-0.13, 0.36, smooth(150, 1100, z))
-		height = outerHeight + wall * away * smooth(30, 260, away)
+local function wildHeight(x: number, z: number, away: number): number
+	local wild = smooth(20, 170, away)
+		* (1 - 0.8 * smooth(3800, 4100, z) * (1 - smooth(500, 900, math.abs(x))))
+	local height = Landscape.height(x, z, wild)
+	-- Craggy knolls break through the snow between the runs.
+	local knoll = smooth(0.2, 0.46, noise(x, z, 175, 51)) * wild * smooth(330, 700, z)
+	if knoll > 0 then
+		local rib = 1 - math.abs(noise(x, z, 38, 29)) * 2.4
+		height += knoll * (30 + rib * 15 + noise(x, z, 15, 67) * 7)
 	end
-
-	local rough = smooth(35, 260, away)
-		* lerp(0.35, 1, smooth(200, 900, z))
-		* (1 - 0.75 * smooth(3700, 4050, z))
-	height += noise(x, z, 330, 11) * 60 * rough
-	height += noise(x, z, 120, 23) * 24 * rough
-	height += noise(x, z, 42, 37) * 6 * (0.25 + 0.75 * rough)
-
-	-- Cliff bands: sharp steps that break through the snow on the ridges.
-	local crag = math.abs(noise(x, z, 210, 51))
-	height += smooth(0.12, 0.28, crag) * 42 * rough * smooth(120, 260, away)
-
 	return height
 end
 
 function Mountain.height(x: number, z: number): number
 	local best, total, sum = 0, 0, 0
+	local away = math.huge
 	for index = 1, 3 do
 		local offset = x - sample(centers[index], z)
 		local slant = sample(slants[index], z)
 		local scale = 1 / (1 + slant * slant)
 		local distance = math.abs(offset) * math.sqrt(scale)
 		local half = halfWidthAt(index, z)
+		away = math.min(away, distance - half)
 		if distance < half + SHOULDER then
 			local weight = 1 - smooth(half, half + SHOULDER, distance)
 			-- Height is read from the closest point on the centre line, which keeps
@@ -270,19 +213,15 @@ function Mountain.height(x: number, z: number): number
 		end
 	end
 
-	local height = if best >= 1 then sum / total else wildHeight(x, z)
+	local height = if best >= 1 then sum / total else wildHeight(x, z, away)
 	if best > 0 and best < 1 then
 		height = lerp(height, sum / total, best)
 	end
 
-	-- Summit plateau, with a rocky peak standing behind the lift station.
+	-- Summit plateau.
 	if z < 190 then
-		local plateau = (1 - smooth(230, 330, math.abs(x))) * (1 - smooth(70, 150, z))
+		local plateau = (1 - smooth(230, 380, math.abs(x))) * (1 - smooth(70, 150, z)) * smooth(-250, -90, z)
 		height = lerp(height, 1400, plateau)
-		if z < -70 then
-			local peak = smooth(-70, -330, z) * math.exp(-(x / 230) ^ 2)
-			height += peak * (290 + 90 * noise(x, z, 70, 71) + 40 * noise(x, z, 28, 83))
-		end
 	end
 
 	-- Village floor.
@@ -302,6 +241,11 @@ end
 
 function Mountain.center(id: string, z: number): number
 	return sample(centers[table.find(ORDER, id) :: number], z)
+end
+
+-- Snow height along the middle of a piste, before kickers.
+function Mountain.pisteProfile(id: string, z: number): number
+	return sample(heights[table.find(ORDER, id) :: number], z)
 end
 
 function Mountain.pisteHalfWidth(id: string, z: number): number
@@ -336,10 +280,9 @@ function Mountain.surface(x: number, z: number, steepness: number?): Surface
 		local n = Mountain.normal(x, z)
 		rise = math.sqrt(1 - n.Y * n.Y) / n.Y
 	end
-	return if rise :: number > 1.05 then "rock" else "powder"
+	return if Landscape.bare(x, z, 0, rise :: number) > 0.5 then "rock" else "powder"
 end
 
-local gateCache: { [string]: { Gate } } = {}
 function Mountain.gates(id: string): { Gate }
 	if gateCache[id] then
 		return gateCache[id]
@@ -362,7 +305,7 @@ function Mountain.gates(id: string): { Gate }
 end
 
 function Mountain.kickers(id: string): { Kicker }
-	return SHAPES[id].kickers
+	return KICKERS[id]
 end
 
 return Mountain

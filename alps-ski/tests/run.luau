@@ -11,7 +11,7 @@ local SkiPhysics = Harness.load("shared/SkiPhysics")
 local RunTracker = Harness.load("shared/RunTracker")
 local LiftPath = Harness.load("shared/LiftPath")
 local Format = Harness.load("shared/Format")
-local Scenery = Harness.load("server/Scenery")
+local Forest = Harness.load("shared/Forest")
 local Vector3 = Harness.environment.Vector3
 
 local failures = 0
@@ -30,8 +30,11 @@ local function check(name, ok, detail)
 end
 
 -- Every script at least compiles ---------------------------------------------
-for _, folder in { "shared", "server", "client", "first" } do
+for _, folder in { "shared", "shared/Relief", "server", "client", "first" } do
 	for _, file in fs.readDir("src/" .. folder) do
+		if not string.find(file, "%.luau$") then
+			continue
+		end
 		local ok, problem = pcall(luau.compile, fs.readFile(`src/{folder}/{file}`))
 		if not ok then
 			check(`{folder}/{file} compiles`, false, tostring(problem))
@@ -75,7 +78,7 @@ for z = -300, 4600, 13 do
 end
 check(
 	"no vertical tears in the terrain",
-	worst < 6,
+	worst < 10, -- the steepest ledges on the cliffs are about 7
 	string.format("max %.1f studs per stud at %s", worst, spot)
 )
 
@@ -115,8 +118,10 @@ for _, run in Config.Runs do
 		-- Drop in 150 studs above the kicker, at cruising speed, pointed at it.
 		local x = Mountain.center(run.id, kicker.z) + kicker.side * run.halfWidth
 		local z = kicker.z - 150
-		local state = SkiPhysics.new(Vector3.new(x, Mountain.height(x, z), z), 0)
-		state.velocity = Vector3.new(0, 0, 80)
+		local from = Mountain.center(run.id, z) + kicker.side * run.halfWidth
+		local yaw = math.atan2(x - from, 150)
+		local state = SkiPhysics.new(Vector3.new(from, Mountain.height(from, z), z), yaw)
+		state.velocity = Vector3.new(math.sin(yaw), 0, math.cos(yaw)) * 80
 		local result = nil
 		for _ = 1, 120 * 6 do
 			local input = { steer = 0, tuck = false, brake = false, jump = false }
@@ -302,7 +307,7 @@ for index, pylon in LiftPath.pylons do
 end
 
 -- Scenery -------------------------------------------------------------------
-local spots = Scenery.treeSpots()
+local spots = Forest.spots()
 local blocked = 0
 for _, spot in spots do
 	if Mountain.pisteDistance(spot.x, spot.z) < 10 then
@@ -318,6 +323,7 @@ check(
 -- The Roblox-facing controller ----------------------------------------------
 require("./controller")(check)
 require("./hud")(check)
+require("./scenery")(check)
 
 print(if failures == 0 then "\nAll passed" else `\n{failures} failed`)
 process.exit(if failures == 0 then 0 else 1)

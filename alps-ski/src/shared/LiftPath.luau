@@ -21,7 +21,7 @@ local PORTAL = 21 -- the cable runs level this far out from each station's wheel
 local MIN_PYLON = 46
 local HEADROOM = Config.Lift.cabinDrop + 14 -- cable to snow, everywhere between stations
 -- How far up the line each pylon stands. They crowd together near the summit.
-local PYLONS = { 0.04, 0.115, 0.24, 0.36, 0.47, 0.58, 0.69, 0.79, 0.88, 0.95, 0.97 }
+local PYLONS = { 0.04, 0.115, 0.24, 0.36, 0.47, 0.58, 0.69, 0.79, 0.88, 0.955, 0.972 }
 
 local points: { Vector3 } = {}
 local pylons: { { foot: Vector3, height: number } } = {}
