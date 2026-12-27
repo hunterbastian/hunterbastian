@@ -10,6 +10,7 @@ local LiftPath = require(Shared.LiftPath)
 local RunTracker = require(Shared.RunTracker)
 
 local Gear = require(script.Parent.Gear)
+local Locker = require(script.Parent.Locker)
 local Records = require(script.Parent.Records)
 local World = require(script.Parent.World)
 
@@ -27,6 +28,9 @@ inCabin.Parent = remotes
 local prefetch = Instance.new("RemoteEvent")
 prefetch.Name = "Prefetch"
 prefetch.Parent = remotes
+local setGear = Instance.new("RemoteEvent")
+setGear.Name = "SetGear"
+setGear.Parent = remotes
 remotes.Parent = ReplicatedStorage
 
 Players.CharacterAutoLoads = false
@@ -42,14 +46,14 @@ local function onCharacter(player: Player, character: Model)
 	local humanoid = character:WaitForChild("Humanoid") :: Humanoid
 	character:WaitForChild("HumanoidRootPart")
 	if not player:HasAppearanceLoaded() then
-		-- Body scale arrives with the avatar, and the skis are fitted to it.
+		-- Body scale arrives with the avatar, and sets how high the skier rides.
 		local deadline = os.clock() + 6
 		while not player:HasAppearanceLoaded() and os.clock() < deadline and character.Parent do
 			task.wait()
 		end
 	end
 	if character.Parent then
-		Gear.equip(character, player.UserId)
+		Gear.setSkiing(character, true)
 	end
 	humanoid.Died:Once(function()
 		task.wait(2)
@@ -71,6 +75,7 @@ local function onPlayer(player: Player)
 		onCharacter(player, character)
 	end)
 	task.spawn(Records.load, player)
+	task.spawn(Locker.load, player)
 	if ready then
 		player:LoadCharacterAsync()
 	end
@@ -81,6 +86,10 @@ Players.PlayerRemoving:Connect(function(player)
 	trackers[player] = nil
 	lastToggle[player] = nil
 	lastPrefetch[player] = nil
+	Locker.leave(player)
+end)
+game:BindToClose(function()
+	Locker.finish(Players:GetPlayers())
 end)
 for _, player in Players:GetPlayers() do
 	task.spawn(onPlayer, player)
@@ -96,10 +105,17 @@ toggleSkis.OnServerEvent:Connect(function(player)
 	if not character then
 		return
 	end
-	if character:GetAttribute("Skiing") then
-		Gear.remove(character)
-	else
-		Gear.equip(character, player.UserId)
+	Gear.setSkiing(character, not character:GetAttribute("Skiing"))
+end)
+
+setGear.OnServerEvent:Connect(function(player, packed: unknown)
+	Locker.set(player, packed, os.clock())
+end)
+task.spawn(function()
+	while task.wait(45) do
+		for _, player in Players:GetPlayers() do
+			Locker.save(player)
+		end
 	end
 end)
 
@@ -141,11 +157,16 @@ RunService.Heartbeat:Connect(function()
 					if runs and runs:IsA("IntValue") then
 						runs.Value += 1
 					end
+					local medal = RunTracker.medal(event.runId, event.time)
+					if medal and character then
+						-- Everyone nearby sees the winner's arms go up.
+						character:SetAttribute("Cheer", Workspace:GetServerTimeNow() + 0.6)
+					end
 					runResult:FireClient(player, {
 						runId = event.runId,
 						time = event.time,
 						missed = event.missed,
-						medal = RunTracker.medal(event.runId, event.time),
+						medal = medal,
 						isBest = isBest,
 						best = if isBest then event.time else previous,
 						previous = previous,

@@ -1,17 +1,12 @@
 -- Builds the HUD from real instance types and walks it through a run.
-local roblox = require("@lune/roblox")
 local Harness = require("./harness")
 local E = Harness.environment
 
 return function(check)
 	local pressed = {}
-	roblox.implementProperty("GuiButton", "Activated", function()
-		return {
-			Connect = function(_, f)
-				table.insert(pressed, f)
-			end,
-		}
-	end, function() end)
+	Harness.onButton = function(_, handler)
+		table.insert(pressed, handler)
+	end
 	Harness.services.TweenService = {}
 	Harness.services.UserInputService = { KeyboardEnabled = false, TouchEnabled = true }
 	Harness.services.Workspace = {
@@ -24,7 +19,7 @@ return function(check)
 	}
 	local Config = Harness.load("shared/Config")
 	local Hud = Harness.load("client/Hud")
-	local picked, rides, restarts = {}, 0, 0
+	local picked, rides, restarts, opened = {}, 0, 0, 0
 	local screen = E.Instance.new("Folder")
 	Hud.create(screen, {
 		pickRun = function(id)
@@ -36,13 +31,16 @@ return function(check)
 		restart = function()
 			restarts += 1
 		end,
+		openGear = function()
+			opened += 1
+		end,
 	})
 	for _, press in pressed do
 		press()
 	end
 	check(
 		"every HUD button is wired up",
-		table.concat(picked, " ") == "blue red black" and rides == 1 and restarts == 1
+		table.concat(picked, " ") == "blue red black" and rides == 1 and restarts == 1 and opened == 1
 	)
 
 	Hud.showDash(true)

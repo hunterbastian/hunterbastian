@@ -4,39 +4,23 @@
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
-local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared.Config)
 local Format = require(Shared.Format)
+local Ui = require(script.Parent.Ui)
 
 local Hud = {}
 
 local PALETTE = Config.Palette
-local LIGHT = Enum.Font.BuilderSans
-local MEDIUM = Enum.Font.BuilderSansMedium
-local BOLD = Enum.Font.BuilderSansBold
+local LIGHT, MEDIUM, BOLD = Ui.Light, Ui.Medium, Ui.Bold
+local make, panel = Ui.make, Ui.panel
 local TRACK = 250
 
-type Handlers = { pickRun: (string) -> (), restart: () -> (), rideLift: () -> () }
+type Handlers = { pickRun: (string) -> (), restart: () -> (), rideLift: () -> (), openGear: () -> () }
 
 local ui: { [string]: any } = {}
 local toastId = 0
-
-local function make(className: string, props: { [string]: any }, parent: Instance?): any
-	local instance = Instance.new(className :: any) :: any
-	if instance:IsA("GuiObject") then
-		instance.BorderSizePixel = 0
-		if className ~= "TextButton" then
-			instance.BackgroundTransparency = 1
-		end
-	end
-	for key, value in props do
-		instance[key] = value
-	end
-	instance.Parent = parent
-	return instance
-end
 
 local function text(
 	parent: Instance,
@@ -63,19 +47,6 @@ local function text(
 	return label
 end
 
-local function panel(parent: Instance, name: string, props: { [string]: any }): Frame
-	local frame = make("Frame", {
-		Name = name,
-		BackgroundColor3 = PALETTE.ink,
-		BackgroundTransparency = 0.12,
-	}, parent)
-	for key, value in props do
-		frame[key] = value
-	end
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, frame)
-	return frame
-end
-
 local function choice(
 	parent: Instance,
 	index: number,
@@ -93,7 +64,7 @@ local function choice(
 		AutoButtonColor = true,
 		Text = "",
 	}, parent)
-	make("UICorner", { CornerRadius = UDim.new(0, 6) }, button)
+	Ui.round(button)
 	local dot = make("Frame", {
 		Size = UDim2.fromOffset(14, 14),
 		Position = UDim2.fromOffset(16, 22),
@@ -125,20 +96,14 @@ local function choice(
 end
 
 function Hud.create(parent: Instance, handlers: Handlers)
-	local screen = make("ScreenGui", {
-		Name = "SkiHud",
-		ResetOnSpawn = false,
-		IgnoreGuiInset = true,
-		DisplayOrder = 5,
-	}, parent)
-	local stage = make("Frame", {
-		Name = "Stage",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromScale(1, 1),
-	}, screen)
-	local scale = make("UIScale", {}, stage)
-	ui.screen, ui.stage, ui.scale = screen, stage, scale
+	local screen, stage, fit = Ui.stage(parent, "SkiHud", 5, function(_, compact)
+		-- On short screens the hints would sit under the thumbstick.
+		if compact and ui.hints then
+			ui.hints.Position = UDim2.fromOffset(28, 144) -- below the picker
+			ui.hints.AnchorPoint = Vector2.zero
+		end
+	end)
+	ui.screen = screen
 
 	-- Speed, altitude, slope.
 	local dash = make("Frame", {
@@ -244,9 +209,26 @@ function Hud.create(parent: Instance, handlers: Handlers)
 			TextColor3 = PALETTE.bone,
 			Text = "Restart",
 		}, stage)
-		make("UICorner", { CornerRadius = UDim.new(0, 6) }, again)
+		Ui.round(again)
 		again.Activated:Connect(handlers.restart)
 	end
+
+	-- Your gear, whenever you are standing still. Clear of the track down the side.
+	ui.gear = make("TextButton", {
+		Name = "Gear",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -62, 0, 150),
+		Size = UDim2.fromOffset(120, 58),
+		BackgroundColor3 = PALETTE.ink,
+		BackgroundTransparency = 0.12,
+		Font = BOLD,
+		TextSize = 19,
+		TextColor3 = PALETTE.bone,
+		Text = if UserInputService.KeyboardEnabled then "Gear · key B" else "Gear",
+		Visible = false,
+	}, stage)
+	Ui.round(ui.gear)
+	ui.gear.Activated:Connect(handlers.openGear)
 
 	-- Controls, shown at the start.
 	ui.hints = panel(stage, "Hints", {
@@ -263,6 +245,7 @@ function Hud.create(parent: Instance, handlers: Handlers)
 			{ "R", "Back to the start" },
 			{ "G", "Ride the gondola" },
 			{ "F", "Skis on or off" },
+			{ "B", "Change your gear" },
 		}
 		else {
 			{ "Stick", "Turn" },
@@ -327,27 +310,7 @@ function Hud.create(parent: Instance, handlers: Handlers)
 	line("cardMedal", BOLD, 22, PALETTE.gold, 124, 26)
 	line("cardNote", MEDIUM, 17, PALETTE.mist, 156, 22)
 
-	local function fit()
-		local camera = Workspace.CurrentCamera
-		if camera then
-			local view = camera.ViewportSize
-			local factor = math.clamp(math.min(view.Y / 860, view.X / 1000), 0.68, 1.5)
-			scale.Scale = factor
-			-- The stage is scaled about its centre, so grow it to still fill the screen.
-			stage.Size = UDim2.fromScale(1 / factor, 1 / factor)
-			-- On short screens the hints would sit under the thumbstick.
-			ui.compact = view.Y < 520
-		end
-	end
 	fit()
-	local camera = Workspace.CurrentCamera
-	if camera then
-		camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
-	end
-	if ui.compact then
-		ui.hints.Position = UDim2.fromOffset(28, 144) -- below the picker
-		ui.hints.AnchorPoint = Vector2.zero
-	end
 end
 
 function Hud.update(speed: number, altitude: number, slope: number, progress: number)
@@ -366,6 +329,15 @@ function Hud.showPicker(visible: boolean, inValley: boolean)
 	ui.picker.Visible = visible
 	local ride = if inValley then "Ride up" else "Ride down"
 	ui.rideDetail.Text = if UserInputService.KeyboardEnabled then ride .. " · key G" else ride
+end
+
+function Hud.showGear(visible: boolean)
+	ui.gear.Visible = visible
+end
+
+-- Everything off, while the gear locker is open.
+function Hud.setEnabled(enabled: boolean)
+	ui.screen.Enabled = enabled
 end
 
 function Hud.hideHints()

@@ -8,6 +8,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Body = require(Shared.Body)
 local Config = require(Shared.Config)
 local LiftPath = require(Shared.LiftPath)
 local Mountain = require(Shared.Mountain)
@@ -34,6 +35,7 @@ SkiController.state = SkiPhysics.new(Vector3.zero, 0)
 SkiController.input = { steer = 0, tuck = false, brake = false, jump = false } :: SkiPhysics.Input
 SkiController.lean = 0
 SkiController.autoBrake = false
+SkiController.paused = false -- standing still, in the gear locker
 
 local character: Model? = nil
 local root: BasePart? = nil
@@ -88,6 +90,10 @@ local function readInput(dt: number): SkiPhysics.Input
 	end
 	jumpQueued = math.max(jumpQueued - dt, 0)
 	local input = SkiController.input
+	if SkiController.paused then
+		input.steer, input.tuck, input.brake, input.jump = 0, false, true, false
+		return input
+	end
 	input.steer = math.clamp(move.X, -1, 1)
 	input.tuck = move.Z < -0.45
 	input.brake = move.Z > 0.45
@@ -201,7 +207,7 @@ function SkiController.bind(newCharacter: Model)
 			return
 		end
 		if newCharacter:GetAttribute("Skiing") then
-			rideHeight = humanoid.HipHeight + root.Size.Y / 2
+			rideHeight = Body.height(humanoid, root)
 			if SkiController.mode ~= "ride" then
 				startSkiingHere()
 			end
@@ -295,6 +301,19 @@ end
 function SkiController.follow(now: number)
 	if ride and root then
 		root.CFrame = rideCFrame(ride, now)
+	end
+end
+
+-- Stops the player where they are, and hides the thumbstick, or lets them go again.
+function SkiController.setPaused(paused: boolean)
+	SkiController.paused = paused
+	jumpQueued = 0
+	if controls then
+		if paused then
+			controls:Disable()
+		else
+			controls:Enable()
+		end
 	end
 end
 

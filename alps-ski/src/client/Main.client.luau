@@ -12,6 +12,7 @@ local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Body = require(Shared.Body)
 local Config = require(Shared.Config)
 local LiftPath = require(Shared.LiftPath)
 local Mountain = require(Shared.Mountain)
@@ -25,9 +26,12 @@ local Effects = require(script.Parent.Effects)
 local FrameBudget = require(script.Parent.FrameBudget)
 local Gondola = require(script.Parent.Gondola)
 local Hud = require(script.Parent.Hud)
+local LockerScreen = require(script.Parent.LockerScreen)
 local SkiController = require(script.Parent.SkiController)
+local SkierGear = require(script.Parent.SkierGear)
 local SkierPose = require(script.Parent.SkierPose)
 local Trees = require(script.Parent.Trees)
+local Wardrobe = require(script.Parent.Wardrobe)
 
 local player = Players.LocalPlayer
 local remotes = ReplicatedStorage:WaitForChild("Remotes")
@@ -35,13 +39,44 @@ local toggleSkis = remotes:WaitForChild("ToggleSkis") :: RemoteEvent
 local runResult = remotes:WaitForChild("RunResult") :: RemoteEvent
 local prefetch = remotes:WaitForChild("Prefetch") :: RemoteEvent
 local inCabin = remotes:WaitForChild("InCabin") :: RemoteEvent
+local setGear = remotes:WaitForChild("SetGear") :: RemoteEvent
 
 local tracker = RunTracker.new()
 local lastRun = "red"
 local finished = false
 local cabin = 0
 
+local function closeLocker()
+	if LockerScreen.isOpen() then
+		LockerScreen.close()
+		SkiController.setPaused(false)
+		Hud.setEnabled(true)
+	end
+end
+
+local function canOpenLocker(): boolean
+	local mode, state = SkiController.mode, SkiController.state
+	return mode == "walk"
+		or mode == "ski" and state.velocity.Magnitude < 10 and state.grounded and state.crashTimer <= 0
+end
+
+-- From the button or the B key.
+local function toggleLocker()
+	local root = SkiController.root()
+	if LockerScreen.isOpen() then
+		closeLocker()
+	elseif root and canOpenLocker() then
+		SkiController.setPaused(true)
+		Hud.setEnabled(false)
+		LockerScreen.open()
+		ChaseCamera.startLocker(root.Position)
+	elseif SkiController.mode == "ski" then
+		Hud.toast("Stop to change your gear")
+	end
+end
+
 local function restart(runId: string)
+	closeLocker()
 	lastRun = runId
 	finished = false
 	Hud.hideResult()
@@ -62,6 +97,7 @@ local function rideLift()
 		Hud.toast("Ski to the village for a lift")
 		return
 	end
+	closeLocker()
 	finished = false
 	Hud.hideResult()
 	Hud.hideHints()
@@ -79,7 +115,12 @@ Hud.create(player:WaitForChild("PlayerGui"), {
 	restart = function()
 		restart(lastRun)
 	end,
+	openGear = toggleLocker,
 })
+LockerScreen.create(player:WaitForChild("PlayerGui"), closeLocker)
+Wardrobe.start(function(packed)
+	setGear:FireServer(packed)
+end)
 Gondola.create()
 FrameBudget.start()
 FrameBudget.onLevel(function(level)
@@ -105,7 +146,9 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		return
 	end
 	local key = input.KeyCode
-	if key == Enum.KeyCode.R or key == Enum.KeyCode.ButtonY then
+	if LockerScreen.isOpen() and key == Enum.KeyCode.ButtonB then
+		closeLocker()
+	elseif key == Enum.KeyCode.R or key == Enum.KeyCode.ButtonY then
 		restart(lastRun)
 	elseif key == Enum.KeyCode.F or key == Enum.KeyCode.ButtonB then
 		if SkiController.mode ~= "ride" then
@@ -113,12 +156,38 @@ UserInputService.InputBegan:Connect(function(input, processed)
 		end
 	elseif key == Enum.KeyCode.G then
 		rideLift()
+	elseif key == Enum.KeyCode.B or key == Enum.KeyCode.DPadUp and not LockerScreen.isOpen() then
+		toggleLocker()
 	elseif key == Enum.KeyCode.One then
 		restart("blue")
 	elseif key == Enum.KeyCode.Two then
 		restart("red")
 	elseif key == Enum.KeyCode.Three then
 		restart("black")
+	end
+end)
+
+-- Drag anywhere off the panel to turn round and look at yourself.
+local dragging: InputObject? = nil
+local dragFrom = Vector3.zero
+UserInputService.InputBegan:Connect(function(input, processed)
+	local press = input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+	if press and not processed and LockerScreen.isOpen() then
+		dragging, dragFrom = input, input.Position
+	end
+end)
+UserInputService.InputChanged:Connect(function(input)
+	local mouse = input.UserInputType == Enum.UserInputType.MouseMovement
+	if dragging and LockerScreen.isOpen() and (mouse or input == dragging) then
+		local moved = input.Position - dragFrom
+		dragFrom = input.Position
+		ChaseCamera.dragLocker(moved.X, moved.Y)
+	end
+end)
+UserInputService.InputEnded:Connect(function(input)
+	if input == dragging then
+		dragging = nil
 	end
 end)
 
@@ -151,6 +220,10 @@ local function watch(other: Player)
 	other.CharacterRemoving:Connect(function(character)
 		Effects.clear(character)
 		SkierPose.forget(character)
+		SkierGear.remove(character)
+		if other == player then
+			closeLocker()
+		end
 	end)
 end
 for _, other in Players:GetPlayers() do
@@ -227,7 +300,12 @@ end
 RunService.PostSimulation:Connect(function(dt)
 	announce(SkiController.step(dt))
 	reportCabin()
-	ProximityPromptService.Enabled = SkiController.mode ~= "ride"
+	local inLocker = LockerScreen.isOpen()
+	ProximityPromptService.Enabled = SkiController.mode ~= "ride" and not inLocker
+	if inLocker then
+		LockerScreen.update()
+	end
+	Hud.showGear(canOpenLocker())
 	local root = SkiController.root()
 	if not root or not root.Parent then
 		return
@@ -269,7 +347,7 @@ RunService.PreRender:Connect(function(dt)
 			local body = character:FindFirstChild("HumanoidRootPart") :: BasePart?
 			local humanoid = character:FindFirstChildOfClass("Humanoid")
 			if body and humanoid then
-				local height = humanoid.HipHeight + body.Size.Y / 2
+				local height = Body.height(humanoid, body)
 				body.CFrame = LiftPath.seat(seat, now, other.UserId) * CFrame.new(0, height, 0)
 			end
 		end
@@ -279,7 +357,16 @@ RunService.PreRender:Connect(function(dt)
 	if not root or not root.Parent then
 		return
 	end
-	if SkiController.mode == "ski" then
+	if LockerScreen.isOpen() then
+		local slot = LockerScreen.slot
+		local head = root.Parent:FindFirstChild("Head")
+		local on = if (slot == "goggles" or slot == "helmet")
+				and head
+				and head:IsA("BasePart")
+			then head.Position
+			else root.Position
+		ChaseCamera.locker(on, root.CFrame.LookVector, slot, LockerScreen.share, dt)
+	elseif SkiController.mode == "ski" then
 		local state = SkiController.state
 		local flat = SkiPhysics.forward(state.yaw)
 		local forward = (flat - state.up * flat:Dot(state.up)).Unit
@@ -301,20 +388,24 @@ RunService.PreSimulation:Connect(function(dt)
 		local character = other.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart") :: BasePart?
 		if character and root then
-			if character:GetAttribute("Skiing") then
+			local skiing = character:GetAttribute("Skiing") == true
+			SkierGear.update(character, Wardrobe.packed(other), skiing, os.clock())
+			if skiing then
 				local speed = root.AssemblyLinearVelocity.Magnitude
 				local lean = math.asin(math.clamp(-root.CFrame.RightVector.Y, -1, 1))
 				local look: SkierPose.Look
 				if other == player and SkiController.mode == "ski" then
 					local input, state = SkiController.input, SkiController.state
 					look = {
-						crouch = if input.tuck and speed > 24
-							then 0.95
+						crouch = if LockerScreen.isOpen()
+							then 0.12
+							elseif input.tuck and speed > 24 then 0.95
 							elseif input.brake then 0.6
 							else 0.32 + 0.25 * math.abs(state.edge),
 						tuck = if input.tuck and speed > 24 then 1 else 0.1,
 						lean = SkiController.lean,
 						air = if state.grounded then 0 else 1,
+						speed = speed,
 					}
 					Effects.update(character, speed, state.skid, state.grounded and state.crashTimer <= 0)
 				elseif
@@ -325,9 +416,15 @@ RunService.PreSimulation:Connect(function(dt)
 				else
 					-- Other skiers: read the pose from how they move.
 					local quick = math.clamp((speed - 85) / 30, 0, 1)
-					look = { crouch = 0.35 + 0.55 * quick, tuck = quick, lean = lean, air = 0 }
 					local ground = Mountain.height(root.Position.X, root.Position.Z)
 					local low = root.Position.Y - ground < 6
+					look = {
+						crouch = 0.35 + 0.55 * quick,
+						tuck = if low then quick else 0,
+						lean = lean,
+						air = if low then 0 else 1,
+						speed = speed,
+					}
 					Effects.update(character, speed, math.abs(lean) * 18, low)
 				end
 				SkierPose.apply(character, look, dt)

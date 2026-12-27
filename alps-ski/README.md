@@ -21,10 +21,17 @@ The mountain is generated when the server starts, so Studio's edit view looks em
 | R | Back to the start |
 | G | Ride the gondola, up from the village or down from the summit |
 | F | Skis on or off |
+| B | Your gear, when you are standing still |
 
-**Turn this on first:** the far mountains, trees and low cloud are meshes built while the game loads. In Studio, open **Experience Settings > Security** and enable **Allow Mesh / Image APIs**, or a published game falls back to a much plainer horizon.
+**Turn this on first:** the far mountains, trees, low cloud and ski gear are meshes built while the game loads. In Studio, open **Experience Settings > Security** and enable **Allow Mesh / Image APIs**, or a published game falls back to a much plainer horizon and simple block gear.
 
 Gamepad and touch steer with the thumbstick.
+
+## Your gear
+
+Players come in as their own Roblox avatar, and nothing about it is changed. Stop anywhere and press **B**, or the Gear button, to choose skis, poles, goggles, a helmet and a pack. Everything is open from the first visit and comes in Bronze, Silver and Gold. The tiers are looks only: every ski rides the same, so the leaderboards stay fair.
+
+Gear is saved with the player, fits any body size, and works on both blocky (R6) and modern (R15) avatars. To add an item, add a line to `src/shared/GearCatalog.luau`.
 
 ## The gondola
 
@@ -53,8 +60,11 @@ A run counts when you cross its start and finish. Each missed gate adds 3 second
 | Frame budget and scenery levels | `src/client/FrameBudget.luau` |
 | Village, stations, summit | `src/server/Village.luau` |
 | The gondola's route and motion | `src/shared/LiftPath.luau` |
+| Gear items, tiers and the starter set | `src/shared/GearCatalog.luau` |
+| Gear shapes and painted patterns | `src/client/GearModels.luau`, `src/client/GearArt.luau` |
+| How gear sits on the body | `src/client/SkierGear.luau`, `src/shared/Body.luau` |
 | Body poses | `src/client/SkierPose.luau` |
-| Interface | `src/client/Hud.luau` |
+| Interface | `src/client/Hud.luau`, `src/client/LockerScreen.luau` |
 | Light, haze, sky clouds, streaming | `default.project.json` |
 
 For live editing, run `rojo serve` and connect with the Rojo plugin in Studio.
@@ -98,7 +108,7 @@ The game keeps a mountain it finds in Workspace. Gates and timing still follow `
 
 ## Leaderboards
 
-Best times save once the place is published. To test saving in Studio, turn on **Game Settings > Security > Enable Studio Access to API Services**. Without it, times last for the session.
+Best times and gear save once the place is published. To test saving in Studio, turn on **Game Settings > Security > Enable Studio Access to API Services**. Without it, they last for the session.
 
 ## Tests
 
@@ -106,4 +116,4 @@ Best times save once the place is published. To test saving in Studio, turn on *
 lune run tests/run
 ```
 
-The tests ski every run with a bot, check jumps, crashes, timing and gondola clearance, build the horizon, trees and clouds within Roblox's size limits, and drive the real controller and HUD against a stand-in engine. They don't replace a playtest in Studio.
+The tests ski every run with a bot, check jumps, crashes, timing and gondola clearance, build the horizon, trees, clouds and gear within Roblox's size limits, check that gear and feet stay put on every body type, and drive the real controller and HUD against a stand-in engine. They don't replace a playtest in Studio.

@@ -324,6 +324,7 @@ check(
 require("./controller")(check)
 require("./hud")(check)
 require("./scenery")(check)
+require("./gear")(check)
 
 print(if failures == 0 then "\nAll passed" else `\n{failures} failed`)
 process.exit(if failures == 0 then 0 else 1)

@@ -116,4 +116,62 @@ function ChaseCamera.ride(target: Vector3, travel: Vector3, look: Vector3, dt: n
 	camera.Focus = CFrame.new(focus)
 end
 
+-- The gear locker. Each slot has its own view: turned from the front, up from the middle
+-- of what it looks at, distance back.
+local VIEWS: { [string]: { turn: number, up: number, far: number } } = {
+	skis = { turn = 0.6, up = -0.7, far = 11.5 },
+	poles = { turn = 0.75, up = -0.2, far = 10.5 },
+	goggles = { turn = 0.4, up = 0, far = 5.4 },
+	helmet = { turn = 0.7, up = 0, far = 5.8 },
+	pack = { turn = 2.45, up = 0.4, far = 8.8 },
+}
+local spin = 0 -- added by dragging
+local lockerTurn, lockerFar, lockerTilt = 0.6, 11, 0.12
+local lockerFocus = Vector3.zero
+local lockerTime = 0
+
+function ChaseCamera.startLocker(focus: Vector3)
+	spin, lockerTime, lockerFocus = 0, 0, focus
+	lockerFar = 14
+end
+
+function ChaseCamera.dragLocker(across: number, down: number)
+	spin -= across * 0.009
+	lockerTilt = math.clamp(lockerTilt + down * 0.005, -0.05, 0.7)
+end
+
+-- `target` is what the slot sits on, `facing` where the skier looks, and `share` how much
+-- of the right of the screen the panel covers, so the skier stands in the middle of the rest.
+function ChaseCamera.locker(target: Vector3, facing: Vector3, slot: string, share: number, dt: number)
+	local camera = Workspace.CurrentCamera
+	if not camera then
+		return
+	end
+	active = true
+	camera.CameraType = Enum.CameraType.Scriptable
+	lockerTime += dt
+	local view = VIEWS[slot] or VIEWS.skis
+	local ease = 1 - math.exp(-5 * dt)
+	lockerTurn += (view.turn + spin - lockerTurn) * ease
+	lockerFar += (view.far - lockerFar) * ease
+	lockerFocus = lockerFocus:Lerp(target + Vector3.new(0, view.up, 0), ease)
+	fov += (42 - fov) * ease
+	roll -= roll * ease
+
+	local flat = Vector3.new(facing.X, 0, facing.Z)
+	flat = if flat.Magnitude > 0.05 then flat.Unit else Vector3.zAxis
+	-- A slow sway either way, so you see the gear from more than one side.
+	local turn = lockerTurn + math.sin(lockerTime * 0.45) * 0.3
+	local out = CFrame.Angles(0, turn, 0):VectorToWorldSpace(flat) * math.cos(lockerTilt)
+		+ Vector3.yAxis * math.sin(lockerTilt)
+	local hit = Workspace:Spherecast(lockerFocus, 0.5, out * lockerFar, params)
+	local far = if hit then math.max(hit.Distance - 0.3, 2.5) else lockerFar
+	local frame = CFrame.lookAt(lockerFocus + out * far, lockerFocus)
+	local screen = camera.ViewportSize
+	local half = far * math.tan(math.rad(fov / 2)) * screen.X / math.max(screen.Y, 1)
+	camera.FieldOfView = fov
+	camera.CFrame = frame * CFrame.new(half * share, 0, 0)
+	camera.Focus = CFrame.new(lockerFocus)
+end
+
 return ChaseCamera

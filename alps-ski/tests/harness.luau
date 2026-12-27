@@ -77,4 +77,14 @@ function Harness.load(path)
 	return load(node("src/" .. path))
 end
 
+-- Lune has no button events. Every handler is handed to `Harness.onButton`.
+roblox.implementProperty("GuiButton", "Activated", function(button)
+	return {
+		Connect = function(_, handler)
+			Harness.onButton(button, handler)
+		end,
+	}
+end, function() end)
+function Harness.onButton(_button, _handler) end
+
 return Harness
